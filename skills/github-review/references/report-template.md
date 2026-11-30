@@ -12,7 +12,7 @@ The report is written for the reviewer to act on. Findings are framed for the PR
 - Branch: <head-ref> → <base-branch>
 - Reviewed head: <head-oid (short)>
 - Files changed: <n> (+<additions> / -<deletions>)
-- Dimensions run: code<, ux/visual/a11y/product><, adversarial (<provider> <model>)> | code only
+- Dimensions run: code<, ux/visual/a11y/product> | code only
 - Current GitHub review decision: <reviewDecision or "none">
 - Your last review: <APPROVED | CHANGES_REQUESTED | COMMENTED | none>
 - Conversation: <N open threads, M awaiting you> | none yet (first pass)

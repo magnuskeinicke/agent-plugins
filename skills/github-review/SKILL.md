@@ -1,7 +1,7 @@
 ---
 name: github-review
 description: "Review a GitHub PR as the assigned reviewer, including linked Linear issues. Writes a local report, deduplicates conversations, and drafts inline comments, replies, and a verdict. With confirmation or --draft-review, creates one unsubmitted pending review containing only eligible inline comments. Not for your own branch (magnus:pr-code-review), replying on your PR (kramme:pr:github-review-reply), or resolving findings (kramme:pr:resolve-review)."
-argument-hint: "[--subagent-model <model>] [pr-number|pr-url] [--draft-review] [--base <ref>] [--categories a11y,ux,product,visual] [--code-only] [--parallel] [--fresh] [--include-bots] [--all-threads] [--inline] [--keep-worktree] [--adversarial]"
+argument-hint: "[--subagent-model <model>] [pr-number|pr-url] [--draft-review] [--base <ref>] [--categories a11y,ux,product,visual] [--code-only] [--parallel] [--fresh] [--include-bots] [--all-threads] [--inline] [--keep-worktree]"
 disable-model-invocation: true
 user-invocable: true
 ---
@@ -31,9 +31,8 @@ First read and apply `${CLAUDE_PLUGIN_ROOT}/shared/pr-review/references/model-se
 - `--all-threads` → `INCLUDE_RESOLVED=true`. Include already-resolved threads in the map (default: unresolved and awaiting-you threads only).
 - `--inline` → `INLINE_MODE=true`. Return the report in chat instead of writing the artifact file.
 - `--keep-worktree` → `KEEP_WORKTREE=true`. Leave the fetched worktree on disk for manual inspection and report its path.
-- `--adversarial` → `RUN_ADVERSARIAL=true`. Also run one cross-provider review of the PR head through `/magnus:adversarial-review` in Step 6. Passing the flag is the authorization that skill requires to send the PR's tracked files and diff to the other provider. <!-- magnus addition (not upstream kramme) -->
 
-Defaults: `CREATE_DRAFT_REVIEW=false`, `CODE_ONLY=false`, `PARALLEL_REVIEWERS=false`, `SKIP_THREADS=false`, `INCLUDE_BOTS=false`, `INCLUDE_RESOLVED=false`, `INLINE_MODE=false`, `KEEP_WORKTREE=false`, `RUN_ADVERSARIAL=false`.
+Defaults: `CREATE_DRAFT_REVIEW=false`, `CODE_ONLY=false`, `PARALLEL_REVIEWERS=false`, `SKIP_THREADS=false`, `INCLUDE_BOTS=false`, `INCLUDE_RESOLVED=false`, `INLINE_MODE=false`, `KEEP_WORKTREE=false`.
 
 ## Step 1: Preflight
 
@@ -221,8 +220,6 @@ Run all review commands **with the worktree as the working directory** (you are 
 
 3. **Linear requirements — when linked issues were discovered.** Follow Sections 2–3 of `references/linear-review.md`. Delegate to `/magnus:linear-review-pr "$PR_URL" "<ISSUE-ID>"` separately for each in-scope issue, capture its inline result, and merge supported findings with the code/UI findings before Step 7. Keep this audit orchestrator on the session's model; its interface accepts neither `--parallel` nor `--subagent-model`.
 
-4. **Cross-provider challenge — when `RUN_ADVERSARIAL=true`.** <!-- magnus addition (not upstream kramme) --> Run it after the passes above, still inside the worktree, which is a clean detached checkout of `HEAD_OID`. Delegate to `/magnus:adversarial-review --base "$BASE_REF"`; when linked Linear issues were reviewed, append `--requirements` followed by their acceptance criteria as one inert block. It sends the snapshot to the provider other than this session's (Codex from Claude, Claude from Codex) on the plugin's reviewer profile, then validates every returned finding against the diff. Merge its validated findings with the others and label each with the review provider. A `blocked` result, or a Conductor cloud workspace (`CONDUCTOR_IS_LOCAL=0`, where its reviewer session would read the workspace checkout instead of the PR head), is a coverage gap: record it in Coverage Status and continue.
-
 When `RUN_UI=false`, do not auto-run `magnus:pr-product-review`; never auto-run `kramme:code:copy-review --pr`. Mention them in the final report as optional deeper passes the user can request. The Linear pass still runs with `--code-only` and `--fresh`.
 
 **Coverage handling.** If a delegated review fails or reports degraded coverage, record which dimensions were not covered and surface that in the report. Do not present a partial review as complete. Continue as long as at least the code review succeeded. Missing Linear access, unresolved issue scope, or a blocked Linear audit must appear in Coverage Status and the Linear section; withhold an `APPROVE` recommendation while these gaps remain.
@@ -310,7 +307,7 @@ After Sections 2–4 finish, record the resulting draft-review status, review ID
 
 If `INLINE_MODE=true`, return the refreshed full report in chat after the user answers or the pre-authorized creation attempt finishes. Otherwise, the report at `ORIG_ROOT/GITHUB_PR_REVIEW_OVERVIEW.md` is already current from Step 12.
 
-End by telling the user: the recommended verdict, the adversarial review's provider, model and outcome when `--adversarial` was set, the count of findings per severity, the count of threads awaiting your reply, the report path (or that it was returned inline), and the exact draft-review outcome. If a pending review was created, give its URL and say it remains unsubmitted for inspection. Say that GitHub was not changed only for statuses that confirm no write occurred (`declined` or `not created — ...`). For `write outcome unknown — ...` or `unexpected state — ...`, say a write may have occurred, surface every available review ID/URL, and tell the user to inspect GitHub without retrying.
+End by telling the user: the recommended verdict, the count of findings per severity, the count of threads awaiting your reply, the report path (or that it was returned inline), and the exact draft-review outcome. If a pending review was created, give its URL and say it remains unsubmitted for inspection. Say that GitHub was not changed only for statuses that confirm no write occurred (`declined` or `not created — ...`). For `write outcome unknown — ...` or `unexpected state — ...`, say a write may have occurred, surface every available review ID/URL, and tell the user to inspect GitHub without retrying.
 
 Also state which linked Linear issues were reviewed, or why their review was incomplete; when none were found, say so.
 

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.24.0 — 2026-11-27
+
+### Added
+
+- **The CodeRabbit CLI reviews the branch before the PR exists.** After the roster rounds of a fix
+  loop converge (`/work-slice`, `/work-issue`, `/iterate-pr`, and `/feature-goal` through them), the
+  engine emits `coderabbit review --agent --committed --base-commit <merge-base> --deep`. The new
+  `coderabbit` command reads the CLI's output; every finding above `info` goes through the ordinary
+  validator, accepted findings get an ordinary fresh fixer, and the CLI reviews the fix again — at
+  most 5 reviews (`coderabbit.maxRounds`). CLI reviews draw on a different allowance than PR
+  reviews, so `/babysit-stack` still runs CodeRabbit on the PR afterwards, now on a branch the CLI
+  already went over.
+- **The pass is best-effort.** A CLI that is not installed, not signed in, rate-limited or failing
+  is skipped and disclosed, never a blocker and never waited on. If the skip leaves a fix
+  unreviewed, the roster's closing pass reviews it. A review that still has an accepted finding at
+  the cap ends the loop `stalled — … — CodeRabbit CLI round cap (5) reached`.
+- **Config `coderabbit`:** `enabled` (default `true`), `maxRounds` (1..5, default 5), `deep`
+  (default `true`, the pull-request review policy), `useCredits` (default `false`; paid reviews
+  beyond the included allowance). `init --no-coderabbit` skips the pass for one run.
+- **`report.coderabbitReview`** is the one line the PR body's `## Verification` carries, for example
+  `CodeRabbit CLI: 2 round(s); accepted findings 3 (fixed 3); clean on tree <oid>` or
+  `CodeRabbit CLI: unavailable (CLI not installed)`.
+
+### Removed
+
+- **Gate 5, the different-provider adversarial review, is gone:** the `adversarial-review` skill and
+  its runner, the engine's `adversarial` command, the `adversarial.*` config keys, `init --host` /
+  `--adversarial` / `--no-adversarial`, `report.independentReview`, the PR body's
+  `Independent review:` line, and `/github-review --adversarial`. A host config that still has an
+  `adversarial` key is ignored. A run that stopped inside Gate 5 resumes as done, on what its
+  ledger already holds.
+- `skills/work-slice/references/convergence.md` is replaced by `references/coderabbit-pass.md`.
+
 ## 0.23.1 — 2026-11-19
 
 ### Changed

@@ -33,13 +33,15 @@ export function findingFingerprint(source, f) {
 
 // Auto-suppression: a re-raised finding whose fingerprint matches a disputed or
 // deferred entry never re-enters the round and never scores.
-export function ledgerSuppress(ledger, findings, statuses = ['disputed', 'deferred']) {
+export function ledgerSuppress(ledger, findings) {
   const kept = [];
   const suppressed = [];
   for (const f of findings) {
     const fp = findingFingerprint(f.source, f);
     const hit = ledger.entries.find(
-      (e) => e.fingerprint === fp && statuses.includes(e.status),
+      (e) =>
+        e.fingerprint === fp &&
+        (e.status === 'disputed' || e.status === 'deferred'),
     );
     (hit ? suppressed : kept).push(f);
   }

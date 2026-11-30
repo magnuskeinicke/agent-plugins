@@ -44,8 +44,8 @@ export const REPO_CONFIG_DEFAULTS = {
   // PR review bots, driven by babysit-stack in order: botReviewer (requested
   // via the reviewers API, e.g. Copilot) runs rounds until it is satisfied,
   // then commentReviewer (triggered by a PR comment, e.g. CodeRabbit's
-  // `@coderabbitai review`) is the terminal reviewer. '' → that phase is skipped. Bot
-  // reviews happen on GitHub only — there is no review-CLI lane in the loop.
+  // `@coderabbitai review`) is the terminal reviewer. '' → that phase is skipped.
+  // These are the GitHub rounds; the pre-PR CodeRabbit CLI pass is `coderabbit` below.
   pr: {
     titleRule: '',
     scopes: [],
@@ -85,18 +85,18 @@ export const REPO_CONFIG_DEFAULTS = {
   design: {
     fidelityCheck: '',
   },
-  // Gate 5 of the review loop — trackbed's different-provider adversarial
-  // review (skills/adversarial-review), run after the reviewer rounds converge
-  // and again after every fix it causes, until it attests the final tree.
-  // enabled is the repo's standing consent to send the HEAD snapshot, diff and
-  // run contract to the other provider. provider '' → the opposite of the host
-  // runtime; model '' → the engine `reviewer` role for that provider. Review-only
-  // runs (magnus:review-code) skip it unless --adversarial is passed.
-  adversarial: {
+  // The CodeRabbit CLI pass of the review loop (engine/lib/coderabbit.mjs):
+  // after the reviewer rounds converge, `coderabbit review --agent` reviews the
+  // committed branch, accepted findings are fixed, and the CLI reviews again —
+  // at most maxRounds reviews. A CLI that cannot review (not installed, signed
+  // out, rate-limited) is skipped and disclosed. deep → `--deep`, the policy
+  // CodeRabbit applies to pull requests; useCredits → `--use-credits`, paid
+  // reviews beyond the included allowance. Review-only runs never run it.
+  coderabbit: {
     enabled: true,
-    provider: '',
-    model: '',
-    maxCycles: 3,
+    maxRounds: 5,
+    deep: true,
+    useCredits: false,
   },
   // Legacy routing keys remain compatible; explicit worker profiles live in models.mjs.
   routing: {

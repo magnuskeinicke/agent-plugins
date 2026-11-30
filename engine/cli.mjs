@@ -9,7 +9,6 @@ import {
   copyFileSync,
   statSync,
   rmSync,
-  rmdirSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -36,23 +35,19 @@ import {
   gutRoutedFindings,
   LEDGER_HARD_CAP,
   LEDGER_STALL_LIMIT,
-  LEDGER_DEFER_ATTEMPTS,
-  findingFingerprint,
 } from './lib/ledger.mjs';
 import { FINDINGS_SCHEMA, VALIDATION_SCHEMA, ADJUDICATION_SCHEMA, FIX_RESULT_SCHEMA, IMPLEMENT_RESULT_SCHEMA, BABYSIT_FIX_SCHEMA, GUT_CHECK_SCHEMA, validate } from './lib/schemas.mjs';
 import * as prompts from './lib/prompts.mjs';
 import { taskModels, resolveModel, SKILL_ROLES } from './lib/models.mjs';
 import { runTask } from './lib/runner.mjs';
 import {
-  ADVERSARIAL_SOURCE,
-  resolveAdversarial,
+  CODERABBIT_SOURCE,
+  resolveCodeRabbit,
   prepareInvocation,
-  checkResult,
+  readRun,
   toFindingsReport,
-  disputeDemoted,
-  readResultFiles,
-  independentReviewLine,
-} from './lib/adversarial.mjs';
+  coderabbitLine,
+} from './lib/coderabbit.mjs';
 import { mergeFollowups, selectFollowups } from './lib/followups.mjs';
 import {
   resolveCommitRule,
@@ -64,7 +59,6 @@ import {
 } from './lib/commit.mjs';
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const ADVERSARIAL_RUNNER = join(PLUGIN_ROOT, 'skills', 'adversarial-review', 'scripts', 'run-adversarial-review.sh');
 const COPY_REVIEW_RUBRIC_PATH = join(PLUGIN_ROOT, 'agents', 'references', 'copy-review-rubric.md');
 // Claude registers agents/<id>.md as `<plugin name>:<id>`. Other plugins in the
 // same session can ship reviewers with the same bare id, so every task names
@@ -153,6 +147,12 @@ function loadState(args) {
   const p = statePath(args);
   if (!existsSync(p)) die(`no run state at ${p} — run \`init\` first`);
   const state = JSON.parse(readFileSync(p, 'utf8'));
+  // A run stopped inside the removed Gate 5 (different-provider review) ends
+  // on what its ledger already holds.
+  if (state.phase === 'adversarial' || state.phase === 'adversarial-blocked') {
+    state.phase = 'done';
+    state.verdict = ledgerVerdict(state.ledger, !ledgerOpenBlocking(state.ledger).length);
+  }
   if (!state.tasks) {
     state.config = loadCfg(args, state);
     state.tasks = [];
@@ -247,9 +247,22 @@ function inspectCmds(state) {
 }
 
 function maxRounds(state) {
-  // Each Gate 5 round, and the closing pass after a Gate 5 fix, sits on top of
-  // the reviewer cap: the adversarial cycle cap bounds those separately.
-  return (state.maxRounds || LEDGER_HARD_CAP) + (state.adversarial?.extraRounds || 0);
+  // CodeRabbit CLI rounds (and a gate-fix or closing pass they cause) sit on
+  // top of the reviewer cap: `coderabbit.maxRounds` bounds those separately.
+  // (`adversarial`: a run started before 0.24.0, inside the removed Gate 5.)
+  return (state.maxRounds || LEDGER_HARD_CAP) + (state.coderabbit?.extraRounds || 0) + (state.adversarial?.extraRounds || 0);
+}
+
+// Nothing left to fix: no open blocking finding and no red gate. A red gate
+// is not a ledger entry, so the ledger alone cannot say this.
+function settled(state) {
+  return !ledgerOpenBlocking(state.ledger).length && state.gates.testsGreen !== false && state.gates.committed !== false;
+}
+
+// A stalled verdict keeps the reason the loop stopped for.
+function finalVerdict(state, converged) {
+  const verdict = ledgerVerdict(state.ledger, converged);
+  return !converged && state.stallReason ? `${verdict} — ${state.stallReason}` : verdict;
 }
 
 function agentBody(id) {
@@ -352,9 +365,8 @@ function cmdInit(args) {
     verdict: null,
   };
   try {
-    state.adversarial = resolveAdversarial(state.config, {
-      flag: args['no-adversarial'] ? false : args.adversarial === undefined ? undefined : bool(args.adversarial),
-      host: typeof args.host === 'string' ? args.host : '',
+    state.coderabbit = resolveCodeRabbit(state.config, {
+      disabled: bool(args['no-coderabbit']),
       reviewOnly: state.reviewOnly,
       inspect: state.inspect,
     });
@@ -378,9 +390,9 @@ function cmdInit(args) {
   }
   saveState(args, state);
   out({ resumed: false, slice: state.slice, round: 1, phase: 'plan', stateFile: p, commitCheck,
-    adversarial: state.adversarial.enabled
-      ? { enabled: true, host: state.adversarial.host, provider: state.adversarial.provider, maxCycles: state.adversarial.maxCycles }
-      : { enabled: false, reason: state.adversarial.reason } });
+    coderabbit: state.coderabbit.enabled
+      ? { enabled: true, maxRounds: state.coderabbit.maxRounds }
+      : { enabled: false, reason: state.coderabbit.reason } });
 }
 
 function cmdPlan(args) {
@@ -635,10 +647,7 @@ function cmdCollect(args) {
   // consolidations are ignored. `followups` decides what gets filed.
   if (reuse) state.followups = mergeFollowups(state.followups || [], reuse.consolidations, state.round);
 
-  // A Gate 5 re-raise of a deferred entry must stay visible: the other
-  // provider still sees the problem, so it may not vanish into deferral.
-  const gate5Collect = (state.adversarial?.rounds || []).includes(state.round);
-  const { kept, suppressed } = ledgerSuppress(state.ledger, raw, gate5Collect ? ['disputed'] : undefined);
+  const { kept, suppressed } = ledgerSuppress(state.ledger, raw);
   kept.forEach((f, i) => (f.id = `R${state.round}-${String(i + 1).padStart(2, '0')}`));
 
   const validateDir = join(roundDir, 'validate');
@@ -719,30 +728,17 @@ function cmdDecide(args) {
   const validated = classifyFindings(state.pendingFindings || [], verdicts);
   ledgerIngest(state.ledger, state.round, validated);
   state.pendingFindings = [];
-  const gate5Round = (state.adversarial?.rounds || []).includes(state.round);
-  const disagreements = gate5Round ? disputeDemoted(state.ledger, validated, verdicts) : [];
-  // A validated Gate 5 blocker whose entry was deferred (it survived the
-  // per-fingerprint fix attempts) is reopened and stalls the loop: it must
-  // never disappear into a converged verdict.
-  const persisting = gate5Round ? reopenPersisting(state.ledger, validated) : [];
-  if (state.adversarial?.enabled) state.adversarial.lastLoopTree = gitLive().tree;
+  const cr = state.coderabbit;
+  const crRound = (cr?.rounds || []).includes(state.round);
 
   // Review-only run: the classified findings ARE the result — no fix pass, no
-  // adjudication (a Gate 5 disagreement is reported as `disputed`, not ruled
-  // on), verdict in report language rather than loop language.
+  // adjudication, verdict in report language rather than loop language.
   if (state.reviewOnly) {
-    // Validation-only: Gate 5 still runs once over the full committed branch.
-    if (!gate5Round && gate5Owed(state)) {
-      emitGate5(args, state);
-      return;
-    }
     const open = ledgerOpenBlocking(state.ledger);
-    const undecided = state.ledger.entries.filter((e) => e.status === 'disputed' && e.source === ADVERSARIAL_SOURCE && !e.ruling);
     state.phase = 'done';
-    state.verdict = [
-      open.length ? `${open.length} blocking finding(s) (${open.map((e) => e.id).join(', ')})` : '',
-      undecided.length ? `${undecided.length} Gate 5 disagreement(s) for you to decide (${undecided.map((e) => e.id).join(', ')})` : '',
-    ].filter(Boolean).join('; ') || 'clean';
+    state.verdict = open.length
+      ? `${open.length} blocking finding(s) (${open.map((e) => e.id).join(', ')})`
+      : 'clean';
     saveState(args, state);
     out({
       action: 'report',
@@ -756,29 +752,34 @@ function cmdDecide(args) {
   const prev = state.snapshots[state.snapshots.length - 1];
   const { progressed, snapshot } = ledgerProgress(prev, state.ledger, gateCleared);
   state.snapshots.push(snapshot);
-  // A Gate 5 round adds new findings by design; it never counts as a stall.
-  state.stalledRounds = progressed || gate5Round ? 0 : state.stalledRounds + 1;
+  // A CodeRabbit CLI round adds new findings by design; it never counts as a stall.
+  state.stalledRounds = progressed || crRound ? 0 : state.stalledRounds + 1;
 
   const open = ledgerOpenBlocking(state.ledger);
   const targets = gateFindings.length ? gateFindings : open.map(ledgerEntryFinding);
   const disputed = state.ledger.entries.filter((e) => e.status === 'disputed');
 
+  // A CodeRabbit CLI round is bounded by its own cap: every fix it causes is
+  // re-reviewed by the CLI, so the last allowed review ends the pass.
   let action;
-  let stallReason = '';
-  if (persisting.length) {
-    action = 'stalled';
-    stallReason = `Gate 5 finding(s) ${persisting.map((e) => e.id).join(', ')} persisted through ${LEDGER_DEFER_ATTEMPTS} fix attempts`;
-  } else if (!targets.length) action = 'converged';
-  else if (gate5Round && state.adversarial.cycles >= state.adversarial.maxCycles) {
-    action = 'stalled';
-    stallReason = `adversarial fix-cycle cap (${state.adversarial.maxCycles}) reached`;
+  state.stallReason = '';
+  if (!targets.length) action = 'converged';
+  else if (crRound) {
+    if (cr.rounds.length >= cr.maxRounds) {
+      action = 'stalled';
+      state.stallReason = `CodeRabbit CLI round cap (${cr.maxRounds}) reached`;
+    } else action = 'fix';
   } else if (state.round >= maxRounds(state)) action = 'stalled';
   else if (state.stalledRounds >= LEDGER_STALL_LIMIT) action = 'stalled';
   else action = 'fix';
-  // A Gate 5 fix consumes one adversarial cycle and buys its closing pass.
-  if (action === 'fix' && gate5Round) {
-    state.adversarial.cycles += 1;
-    state.adversarial.extraRounds = (state.adversarial.extraRounds || 0) + 1;
+  if (crRound) {
+    if (action === 'fix') {
+      cr.unreviewedFix = true;
+      cr.gateFixRoom = false;
+    }
+    // Clean is a statement about the tree the CLI read: if HEAD moved since,
+    // `coderabbitOwed` sees a different tree and the review is owed again.
+    if (action === 'converged') cr.cleanTree = cr.reviewedTree;
   }
 
   if (action === 'fix') {
@@ -801,7 +802,7 @@ function cmdDecide(args) {
     out({
       action,
       round: state.round,
-      ...(gate5Round ? { gate: 5, adversarialCycle: `${state.adversarial.cycles}/${state.adversarial.maxCycles}` } : {}),
+      ...(crRound ? { coderabbitRound: `${cr.rounds.length}/${cr.maxRounds}` } : {}),
       gateFindings: gateFindings.map((f) => f.title),
       targets,
       fix: state.tasks[0],
@@ -817,20 +818,18 @@ function cmdDecide(args) {
     out({
       action: 'adjudicate',
       pendingVerdict: action,
-      ...(disagreements.length ? { adversarialDisagreements: disagreements.map((e) => e.id) } : {}),
       disputed: disputed.map(ledgerEntryFinding),
       next: 'run `adjudicate`, the adjudicator agent, then `apply-adjudication --rulings <file>`',
     });
     return;
   }
-  if (action === 'converged' && gate5Owed(state)) {
-    emitGate5(args, state);
+  if (action === 'converged' && coderabbitOwed(state)) {
+    emitCodeRabbit(args, state);
     return;
   }
   state.phase = 'done';
   state.tasks = [];
-  state.verdict = ledgerVerdict(state.ledger, action === 'converged');
-  if (stallReason) state.verdict += ` — ${stallReason}`;
+  state.verdict = finalVerdict(state, action === 'converged');
   saveState(args, state);
   out({ action, verdict: state.verdict, open: open.map(ledgerEntryFinding) });
 }
@@ -861,6 +860,22 @@ function cmdApplyFix(args) {
   state.round += 1;
   state.phase = 'plan';
   state.tasks = [];
+  // A fix made in a CodeRabbit CLI round is re-reviewed by the CLI, not by the
+  // roster — once the gates are green (a red gate takes a gate-fix round first).
+  const cr = state.coderabbit;
+  if (cr?.unreviewedFix) {
+    if (fix.testsGreen && fix.committed) {
+      emitCodeRabbit(args, state, { freshRound: true });
+      return;
+    }
+    // The first gate-fix after a CodeRabbit fix always has room to run, even
+    // when the roster spent its whole cap; a gate that stays red after it
+    // falls back on whatever the roster left.
+    if (!cr.gateFixRoom) {
+      cr.gateFixRoom = true;
+      cr.extraRounds = Math.max(cr.extraRounds + 1, state.round + 1 - (state.maxRounds || LEDGER_HARD_CAP));
+    }
+  }
   saveState(args, state);
   out({
     action: 'review',
@@ -875,12 +890,12 @@ function cmdAdjudicate(args) {
   if (state.phase !== 'adjudicate') die(`phase is "${state.phase}", expected "adjudicate"`);
   const disputed = state.ledger.entries.filter((e) => e.status === 'disputed');
   if (!disputed.length) {
-    if (!ledgerOpenBlocking(state.ledger).length && gate5Owed(state)) {
-      emitGate5(args, state);
+    if (settled(state) && coderabbitOwed(state)) {
+      emitCodeRabbit(args, state);
       return;
     }
     state.phase = 'done';
-    state.verdict = ledgerVerdict(state.ledger, !ledgerOpenBlocking(state.ledger).length);
+    state.verdict = finalVerdict(state, settled(state));
     saveState(args, state);
     out({ action: 'done', verdict: state.verdict });
     return;
@@ -908,25 +923,25 @@ function cmdApplyAdjudication(args) {
   if (!args.rulings) die('--rulings <rulings.json> is required');
   const { rulings } = readJson(args.rulings, ADJUDICATION_SCHEMA, 'rulings');
   const upheld = applyAdjudication(state.ledger, rulings);
-  if (!ledgerOpenBlocking(state.ledger).length && gate5Owed(state)) {
-    emitGate5(args, state);
+  if (settled(state) && coderabbitOwed(state)) {
+    emitCodeRabbit(args, state);
     return;
   }
   state.phase = 'done';
   // Upheld findings reopen and are never re-looped — they ship in the stalled
-  // verdict for the human. Convergence requires zero open blocking findings.
-  state.verdict = ledgerVerdict(state.ledger, !ledgerOpenBlocking(state.ledger).length);
+  // verdict for the human. Convergence requires zero open blocking findings
+  // and green gates.
+  state.verdict = finalVerdict(state, settled(state));
   saveState(args, state);
   out({ action: 'done', upheld: upheld.map(ledgerEntryFinding), verdict: state.verdict });
 }
 
-function adversarialSummary(state) {
-  const adv = state.adversarial;
-  if (!adv) return { enabled: false, reason: 'run predates Gate 5' };
-  if (!adv.enabled) return { enabled: false, reason: adv.reason };
-  return { enabled: true, host: adv.host, provider: adv.provider, cycles: adv.cycles, maxCycles: adv.maxCycles,
-    attested: adv.attested, blockedReason: adv.blockedReason, advisory: adv.advisory || [],
-    runs: adv.runs.map(({ afterRound, round, head, ok, errors, executionMode }) => ({ afterRound, round, head, ok, errors, executionMode })) };
+function coderabbitSummary(state) {
+  const cr = state.coderabbit;
+  if (!cr) return { enabled: false, reason: 'run predates the CodeRabbit CLI pass' };
+  if (!cr.enabled) return { enabled: false, reason: cr.reason };
+  return { enabled: true, rounds: cr.rounds, maxRounds: cr.maxRounds, skipped: cr.skipped, cleanTree: cr.cleanTree,
+    advisory: cr.advisory, runs: cr.runs };
 }
 
 function cmdReport(args) {
@@ -955,10 +970,10 @@ function cmdReport(args) {
     unverified: entries.filter((e) => e.status === 'dropped').map(classified),
     disputed: entries.filter((e) => e.status === 'disputed' || e.ruling)
       .map((e) => ({ ...classified(e), dispute: e.dispute ?? null, ruling: e.ruling ?? null })),
-    adversarial: adversarialSummary(state),
-    // Upstream's Independent Review Record: the PR body's `## Verification`
-    // carries this line verbatim (null while Gate 5 is owed or blocked).
-    independentReview: independentReviewLine(state.adversarial, state.ledger, state.phase),
+    coderabbit: coderabbitSummary(state),
+    // The PR body's `## Verification` carries this line verbatim (null while
+    // a CodeRabbit CLI review is still owed or running).
+    coderabbitReview: coderabbitLine(state.coderabbit, state.ledger, state.phase),
   });
 }
 
@@ -1006,178 +1021,132 @@ function shellOut(cmd, cwd) {
   }
 }
 
-// ── Gate 5 (different-provider adversarial review) ──────────────────────────
-
-function reopenPersisting(ledger, validated) {
-  const reopened = [];
-  for (const v of validated) {
-    if (v.finding.source !== ADVERSARIAL_SOURCE || v.cls !== 'eligible') continue;
-    const entry = ledger.entries.find((e) => e.fingerprint === findingFingerprint(ADVERSARIAL_SOURCE, v.finding));
-    if (entry?.status !== 'deferred') continue;
-    entry.status = 'open';
-    entry.severity = 'blocking';
-    reopened.push(entry);
-  }
-  return reopened;
-}
+// ── CodeRabbit CLI pass (pre-PR review/fix rounds) ───────────────────────────
 
 function gitLive() {
-  const status = (() => {
-    try {
-      return execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all', '--ignore-submodules=none'],
-        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch {
-      return null;
-    }
-  })();
-  return {
-    head: gitOut(['rev-parse', 'HEAD']),
-    tree: gitOut(['rev-parse', 'HEAD^{tree}']),
-    branch: gitOut(['symbolic-ref', '--short', '-q', 'HEAD']) || '(detached)',
-    dirty: status === null || status.length > 0,
-  };
+  return { head: gitOut(['rev-parse', 'HEAD']), tree: gitOut(['rev-parse', 'HEAD^{tree}']) };
 }
 
-function patchIdOf(mergeBase) {
-  try {
-    const diff = execFileSync('git', ['diff', '--no-ext-diff', '--no-textconv', '--binary', mergeBase, 'HEAD'],
-      { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-    const row = execFileSync('git', ['patch-id', '--stable'], { input: diff, encoding: 'utf8' }).trim().split('\n');
-    const id = row.length === 1 ? row[0].split(' ')[0] : '';
-    return /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(id) ? id : '';
-  } catch {
-    return '';
-  }
+// A review is owed while the pass is on, has not been skipped, has rounds
+// left, and has not come back clean for the current tree.
+function coderabbitOwed(state) {
+  const cr = state.coderabbit;
+  if (!cr?.enabled || cr.skipped || cr.rounds.length >= cr.maxRounds) return false;
+  return cr.cleanTree !== gitLive().tree;
 }
 
-// Gate 5 is owed when it is enabled and has not attested the current tree.
-function gate5Owed(state) {
-  const adv = state.adversarial;
-  if (!adv?.enabled) return false;
-  return !adv.attested || adv.attested.tree !== gitLive().tree;
-}
-
-// Emit Gate 5: capture the prepared identities, write the requirements into a
-// private temp dir, and hand the orchestrator the exact runner command.
-function emitGate5(args, state) {
-  const adv = state.adversarial;
+// Hand the orchestrator the exact review command. `freshRound`: the current
+// round is unused (apply-fix just opened it); otherwise the review takes the
+// next one. A retry reuses the pending round.
+function emitCodeRabbit(args, state, { freshRound = false } = {}) {
+  const cr = state.coderabbit;
   const live = gitLive();
-  if (live.dirty || !live.head) {
-    adv.blockedReason = 'Gate 5 needs a clean committed worktree (git status is not empty)';
-    state.phase = 'adversarial-blocked';
-    state.tasks = [];
-    state.verdict = `blocked — adversarial review (Gate 5): ${adv.blockedReason}`;
-    saveState(args, state);
-    out({ action: 'blocked', gate: 5, verdict: state.verdict,
-      next: 'commit or remove the stray changes, then `adversarial --retry` — never open the PR as converged without Gate 5' });
+  const mergeBase = gitOut(['merge-base', state.base, 'HEAD']);
+  const round = cr.pending?.round ?? (freshRound ? state.round : state.round + 1);
+  cr.pending = { round, head: live.head, tree: live.tree };
+  if (!live.head || !mergeBase) {
+    skipCodeRabbit(args, state, 'no committed branch diff to review (not a git work tree, or no merge base)');
     return;
   }
-  const mergeBase = gitOut(['merge-base', state.base, 'HEAD']);
-  const contractFile = join(runDir(args), 'contract.md');
-  const inv = prepareInvocation({
-    runner: ADVERSARIAL_RUNNER,
-    host: adv.host,
-    provider: adv.provider,
-    model: adv.model,
-    mergeBase,
-    requirements: existsSync(contractFile) ? readFileSync(contractFile, 'utf8') : '',
-  });
-  adv.pending = { head: live.head, tree: live.tree, branch: live.branch, mergeBase,
-    runDir: inv.runDir, requirementsFile: inv.requirementsFile, resultFile: inv.resultFile, statusFile: inv.statusFile,
-    errorFile: inv.errorFile };
-  adv.blockedReason = null;
-  adv.lastLoopTree = live.tree;
-  state.phase = 'adversarial';
+  const dir = resolve(runDir(args), `round-${round}`);
+  mkdirSync(dir, { recursive: true });
+  const conventions = state.config.conventionsFile;
+  const inv = prepareInvocation({ dir, mergeBase, deep: cr.deep, useCredits: cr.useCredits,
+    conventionsFile: conventions && existsSync(conventions) ? conventions : '' });
+  for (const f of [inv.resultFile, inv.statusFile, inv.errorFile]) rmSync(f, { force: true });
+  Object.assign(cr.pending, { resultFile: inv.resultFile, statusFile: inv.statusFile, errorFile: inv.errorFile });
+  state.phase = 'coderabbit';
   state.tasks = [];
   state.verdict = null;
   saveState(args, state);
   out({
-    action: 'adversarial-review',
-    gate: 5,
-    host: adv.host,
-    provider: adv.provider,
-    model: adv.model || '(engine reviewer role)',
-    cycle: `${adv.cycles}/${adv.maxCycles} fix cycles used`,
+    action: 'coderabbit-review',
+    coderabbitRound: `${cr.rounds.length + 1}/${cr.maxRounds}`,
     reviewedHead: live.head,
     command: inv.command,
-    resultFile: inv.resultFile,
     statusFile: inv.statusFile,
-    next: 'run `command` with bash — on Claude Code as a background command with a timeout of at least 60 minutes, on Codex in the foreground — and wait for `statusFile`; never edit the tree or start a second review meanwhile. Then run `adversarial`. Local runs the other provider CLI on a HEAD snapshot; a Conductor cloud workspace starts a session in this workspace.',
+    resultFile: inv.resultFile,
+    next: 'run `command` with bash from the repo root — on Claude Code as a background command with a timeout of at least 30 minutes, on Codex in the foreground — and wait for `statusFile`; never edit the tree meanwhile. Then run `coderabbit`. A CLI that is missing, signed out or rate-limited is not your problem to solve: `coderabbit` records it and moves on.',
   });
 }
 
-function cleanupGate5(pending) {
-  for (const f of [pending.requirementsFile, pending.resultFile, pending.statusFile, pending.errorFile].filter(Boolean)) {
-    try { if (existsSync(f) && statSync(f).isFile()) rmSync(f); } catch {}
+// The CLI could not review: record why and carry on without it. A fix it has
+// not re-reviewed gets the ordinary roster closing pass instead; otherwise the
+// loop ends on the verdict it already had.
+function skipCodeRabbit(args, state, reason) {
+  const cr = state.coderabbit;
+  cr.skipped = { reason, afterRounds: cr.rounds.length, at: new Date().toISOString() };
+  cr.pending = null;
+  state.tasks = [];
+  if (cr.unreviewedFix) {
+    cr.unreviewedFix = false;
+    cr.extraRounds += 1;
+    state.phase = 'plan';
+    saveState(args, state);
+    out({ action: 'review', round: state.round, coderabbit: { skipped: reason },
+      next: `CodeRabbit CLI unavailable — the last fix gets the roster's closing pass instead: run \`plan\` for round ${state.round} with the fix range's changed files` });
+    return;
   }
-  try { rmdirSync(pending.runDir); } catch {}
+  const converged = settled(state);
+  state.phase = 'done';
+  state.verdict = finalVerdict(state, converged);
+  saveState(args, state);
+  out({ action: converged ? 'converged' : 'stalled', verdict: state.verdict, coderabbit: { skipped: reason },
+    open: ledgerOpenBlocking(state.ledger).map(ledgerEntryFinding),
+    next: 'disclose the skipped CodeRabbit CLI pass (`report.coderabbitReview`); it never blocks the PR' });
 }
 
-function cmdAdversarial(args) {
+function cmdCodeRabbit(args) {
   const state = loadState(args);
-  const adv = state.adversarial;
-  if (!adv?.enabled) die('Gate 5 is not enabled for this run');
+  const cr = state.coderabbit;
+  if (!cr?.enabled) die('the CodeRabbit CLI pass is not enabled for this run');
+  if (state.phase !== 'coderabbit') die(`phase is "${state.phase}", expected "coderabbit"`);
   if (args.retry) {
-    if (state.phase !== 'adversarial-blocked' && state.phase !== 'adversarial')
-      die(`phase is "${state.phase}", expected a blocked or pending Gate 5`);
-    if (adv.pending) cleanupGate5(adv.pending);
-    adv.pending = null;
-    emitGate5(args, state);
+    emitCodeRabbit(args, state);
     return;
   }
-  if (state.phase !== 'adversarial') die(`phase is "${state.phase}", expected "adversarial"`);
-  const pending = adv.pending;
-  const { result, error } = readResultFiles(pending.resultFile, pending.statusFile, pending.errorFile);
+  const pending = cr.pending;
+  if (args['timed-out']) {
+    cr.runs.push({ round: pending.round, head: pending.head, ok: false, reason: 'review command timed out' });
+    skipCodeRabbit(args, state, 'review command timed out');
+    return;
+  }
+  const run = readRun(pending);
+  if (run.missing)
+    die(`${pending.statusFile} is missing — the review command has not finished. Wait for it; if the host killed it, run \`coderabbit --timed-out\``);
   const live = gitLive();
-  const errors = error ? [error] : checkResult(result, { host: adv.host, provider: adv.provider, ...pending }, live);
-  const nextRound = state.round + 1;
-  const roundDir = join(runDir(args), `round-${nextRound}`);
-  mkdirSync(join(roundDir, 'findings'), { recursive: true });
-  if (result) writeFileSync(join(roundDir, 'adversarial-result.json'), JSON.stringify(result, null, 2) + '\n');
-  // A blocked Gate 5 leaves its outcome on disk too: the runner's error output
-  // lives in the temp dir that cleanup removes, so it is kept here.
-  const blockedFile = join(roundDir, 'adversarial-blocked.json');
-  if (errors.length) writeFileSync(blockedFile, JSON.stringify({
-    errors, head: pending.head, tree: pending.tree, provider: adv.provider, at: new Date().toISOString(),
-  }, null, 2) + '\n');
-  else rmSync(blockedFile, { force: true });
-  cleanupGate5(pending);
-  adv.pending = null;
-  adv.runs.push({ afterRound: state.round, ...(errors.length ? {} : { round: nextRound }), head: pending.head,
-    tree: pending.tree, ok: !errors.length, errors, executionMode: result?.execution_mode ?? null });
-  if (errors.length) {
-    adv.blockedReason = errors.join('; ');
-    state.phase = 'adversarial-blocked';
-    state.verdict = `blocked — adversarial review (Gate 5): ${adv.blockedReason}`;
-    saveState(args, state);
-    out({ action: 'blocked', gate: 5, verdict: state.verdict, errors,
-      next: 'Required adversarial review failed: preserve the runner error and stop. Cancel any Conductor session it left active. A later invocation may run `adversarial --retry` once; never substitute a same-provider review and never report converged.' });
+  if (live.head !== pending.head)
+    die(`HEAD changed while the CodeRabbit CLI ran (${pending.head} → ${live.head}) — run \`coderabbit --retry\` to review the current commit`);
+  if (run.error) {
+    cr.runs.push({ round: pending.round, head: pending.head, ok: false, reason: run.error });
+    skipCodeRabbit(args, state, run.error);
     return;
   }
-  const patchId = patchIdOf(pending.mergeBase);
-  if (!patchId) die('could not compute the change patch id for the Independent Review Record');
-  adv.attested = { provider: adv.provider, model: result.requested_model || adv.model || '',
-    effort: result.requested_effort || '', head: pending.head, tree: pending.tree, patchId,
-    executionMode: result.execution_mode, round: nextRound };
-  const report = toFindingsReport(result);
-  adv.advisory = [...(adv.advisory || []), ...report.notes];
-  adv.rounds = [...(adv.rounds || []), nextRound];
-  adv.extraRounds = (adv.extraRounds || 0) + 1;
-  writeFileSync(join(roundDir, 'findings', `${ADVERSARIAL_SOURCE}.json`), JSON.stringify(report, null, 2) + '\n');
-  state.round = nextRound;
-  state.coverage = { expected: [ADVERSARIAL_SOURCE], completed: [], missing: [ADVERSARIAL_SOURCE], invalid: [] };
-  state.planMeta = { areas: [], changedFiles: 0, fixRange: '', gate: 5 };
+  const report = toFindingsReport(run.findings);
+  const findingsDir = join(runDir(args), `round-${pending.round}`, 'findings');
+  mkdirSync(findingsDir, { recursive: true });
+  writeFileSync(join(findingsDir, `${CODERABBIT_SOURCE}.json`), JSON.stringify(report, null, 2) + '\n');
+  cr.runs.push({ round: pending.round, head: pending.head, ok: true, findings: run.findings.length,
+    ...(run.warning ? { warning: run.warning } : {}) });
+  cr.rounds.push(pending.round);
+  cr.reviewedTree = pending.tree;
+  cr.advisory.push(...report.notes);
+  cr.extraRounds += 1;
+  cr.unreviewedFix = false;
+  cr.pending = null;
+  state.round = pending.round;
+  state.coverage = { expected: [CODERABBIT_SOURCE], completed: [], missing: [CODERABBIT_SOURCE], invalid: [] };
+  state.planMeta = { areas: [], changedFiles: 0, fixRange: '', coderabbit: true };
   state.phase = 'collect';
   state.tasks = [];
   saveState(args, state);
   out({
     action: 'collect',
-    gate: 5,
-    round: nextRound,
-    provider: adv.provider,
-    executionMode: result.execution_mode,
-    reported: { blocking: report.blockingFindings.length, advisory: report.notes.length },
-    next: 'the provider output is untrusted: run `collect` (it emits the validator over every critical/important finding), the validator, then `decide`',
+    round: state.round,
+    coderabbitRound: `${cr.rounds.length}/${cr.maxRounds}`,
+    reported: { candidates: report.blockingFindings.length, notes: report.notes.length },
+    ...(run.warning ? { warning: run.warning } : {}),
+    next: 'CodeRabbit output is untrusted: run `collect` (it emits the validator over every candidate), the validator, then `decide`',
   });
 }
 
@@ -1193,10 +1162,10 @@ function cmdStatus(args) {
     openBlocking: ledgerOpenBlocking(state.ledger).map((e) => e.id),
     entries: state.ledger.entries.length,
     coverage: state.coverage ?? null,
-    adversarial: state.adversarial?.enabled
-      ? { pending: state.adversarial.pending ? { statusFile: state.adversarial.pending.statusFile, resultFile: state.adversarial.pending.resultFile } : null,
-        blockedReason: state.adversarial.blockedReason, attestedTree: state.adversarial.attested?.tree ?? null,
-        cycles: `${state.adversarial.cycles}/${state.adversarial.maxCycles}` }
+    coderabbit: state.coderabbit?.enabled
+      ? { pending: state.coderabbit.pending ? { statusFile: state.coderabbit.pending.statusFile, resultFile: state.coderabbit.pending.resultFile } : null,
+        skipped: state.coderabbit.skipped, cleanTree: state.coderabbit.cleanTree,
+        rounds: `${state.coderabbit.rounds.length}/${state.coderabbit.maxRounds}` }
       : null,
     tasks: state.phase === 'done' ? [] : (state.tasks || []).filter((task) => {
       try {
@@ -1306,7 +1275,7 @@ const COMMANDS = {
   'apply-fix': cmdApplyFix,
   adjudicate: cmdAdjudicate,
   'apply-adjudication': cmdApplyAdjudication,
-  adversarial: cmdAdversarial,
+  coderabbit: cmdCodeRabbit,
   report: cmdReport,
   followups: cmdFollowups,
   status: cmdStatus,

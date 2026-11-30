@@ -106,9 +106,10 @@ machine (run it again to resume) that chains:
    ends, so no agent's context ever holds more than one PR and every layer is cut on a
    bot-reviewed, green predecessor (the workspace bootstraps this plugin + `gh-stack` once,
    first). Walking up the stack in order: test-first
-   implementation inside the bounded engine-CLI review-fix loop — the magnus reviewer roster on the
-   host runtime, then Gate 5: the other provider (Codex for a Claude run) reviews the final tree
-   and its accepted findings are fixed until it attests clean (`skills/work-slice/references/convergence.md`) —
+   implementation inside the bounded engine-CLI review-fix loop — the magnus reviewer roster,
+   then the CodeRabbit CLI pass: `coderabbit review --agent` reviews the committed branch before
+   the PR exists and its accepted findings are fixed and re-reviewed, at most 5 reviews, skipped
+   and disclosed when the CLI cannot review (`skills/work-slice/references/coderabbit-pass.md`) —
    ending in a stacked draft PR
    (one linear GitHub stack via `gh stack`) whose body carries `## Verification` (every check actually run) and — only after that PR is
    babysat to GOAL MET — `## Visual verification` (the fewest scenes that prove it, captured once per verified head on the finished branch, published to
@@ -118,8 +119,8 @@ machine (run it again to resume) that chains:
 5. `/babysit-stack` — each PR session runs it on its own PR first (step 4); the last PR session then
    starts a fresh babysit session in the pipeline workspace for the stack-wide sweep, to a terminal
    verdict: CI green, then Copilot review rounds until satisfied, then CodeRabbit
-   rounds (summoned by `@coderabbitai review`) as the terminal reviewer until satisfied, every thread resolved. Bot
-   reviews happen on GitHub only — no review CLI
+   rounds (summoned by `@coderabbitai review`) as the terminal reviewer until satisfied, every thread resolved. These
+   bot rounds happen on GitHub; the CodeRabbit CLI pass of step 4 ran before the PR existed
 6. QA handoff — **after** the stack is GOAL MET, one concise `## QA handoff` comment on the
    feature ticket for QA — written for designers and PMs, not developers (plain-language steps
    only for what they can test in the product's screens + one **inline-embedded** visual per
@@ -168,7 +169,7 @@ Standalone entry points onto the same machinery:
 | `/magnus:solve-ready-tickets` | dispatch every eligible `agent:ready` issue (or configured `labels.agentReady`) into its own cloud workspace running `/work-issue`; `dry-run` previews, `max N` caps new workspaces |
 | `/magnus:review-code` | one read-only reviewer round on any diff, PR, or working tree |
 | `/magnus:iterate-pr <n>` | bounded review ⇄ fix rounds on an existing PR |
-| `/magnus:github-review [<n>]` | review someone else's PR as the requested reviewer: code + product + Linear-requirement passes, a local report, then (on your OK or `--draft-review`) one **unsubmitted pending** GitHub review; `--adversarial` adds a cross-provider pass (Codex from Claude, Claude from Codex) |
+| `/magnus:github-review [<n>]` | review someone else's PR as the requested reviewer: code + product + Linear-requirement passes, a local report, then (on your OK or `--draft-review`) one **unsubmitted pending** GitHub review |
 | `/magnus:babysit-stack` | babysit a PR or stack to GOAL MET: CI, Copilot rounds, CodeRabbit rounds, threads |
 | `/magnus:qa-or-release [dry-run]` | finish the checked-out PR or its stack once every PR is merged or in the merge queue: route the linked issue back to **QA** when QA sent it back before these PRs, else to **QA** when it has clear steps a designer or PM can follow in the product's screens (a cold reader judges), else **Ready to be released**, and delete merged PRs' remote branches |
 | `/magnus:wayfinder <seed \| project:<name> \| map>` | chart, or work one ticket of, a tracker-native decision map for an initiative too big for one grill |
@@ -238,7 +239,9 @@ session and ends, the last starting the stack-wide babysit session (`local` opt-
 mode that runs Copilot then CodeRabbit rounds on GitHub until satisfied, with
 CodeRabbit covering the final head instead of returning to Copilot, and
 removed the CodeRabbit CLI lane from the engine (`pr.cliReviewer` →
-`pr.commentReviewer`).
+`pr.commentReviewer`). 0.24.0 (2026-11-27) brought the CodeRabbit CLI back as
+its own pass after the roster rounds (`coderabbit.*`) and removed Gate 5, the
+different-provider adversarial review added in 0.16.0.
 
 Worker models and runtime execution are defined in
 [the shared runtime contract](skills/work-slice/references/runtime.md): explicit
