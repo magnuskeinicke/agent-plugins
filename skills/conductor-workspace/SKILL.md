@@ -50,9 +50,9 @@ the grilling session was handed off to — and then runs the stack as a
 it in your worktree — `feature-goal/references/local-loop.md`): the workspace
 is created via the Conductor MCP (`create_workspace` with `branch` =
 `<BASE>` — omitted, Conductor cuts from the remote's default branch, not the
-project's base-branch setting — then a **bootstrap
-session** installs the plugin + `gh-stack` in the fresh sandbox) or is simply
-the handed-off one; then every PR gets its **own session** (`create_session`
+project's base-branch setting — and the workflow invocation as
+its first message: the image ships the plugin, so there is no bootstrap
+session) or is simply the handed-off one; then every PR gets its **own session** (`create_session`
 from a local session, `/conductor/bin/conductor session create` from inside
 the sandbox) that works one slice to a linked draft PR, babysits that PR to
 GOAL MET, starts the next session and ends — no session outlives one PR, so
@@ -70,9 +70,8 @@ workspace holds the stack's branches.
 `/solve-ready-tickets` is the other cloud dispatcher, and it fans **out** where
 feature-goal relays **along**: by default it triages the repo's unclaimed
 `<AGENT-READY>` issues (`agent:ready` unless configured otherwise) and gives each
-eligible ticket **its own cloud workspace**, named `<ISSUE> <slug>`, with a
-bootstrap session and then one session whose entire prompt is
-`/work-issue <ISSUE>`. Those workspaces are independent — different tickets,
+eligible ticket **its own cloud workspace**, named `<ISSUE> <slug>`, whose
+first and only dispatched session starts on `/work-issue <ISSUE>`. Those workspaces are independent — different tickets,
 different branches off `<BASE>`, no stack — so they run in parallel. Each session
 owns its ticket end to end: claim, implement, draft PR, `/babysit-stack` to GOAL
 MET, the ticket's one QA handoff.
@@ -99,19 +98,23 @@ exactly.
 - **Local (Mac) workspace** — nothing to do. Plugins are user-scoped
   (`~/.claude`, `~/.codex`), shared by every worktree on the machine; install
   once per machine (README), not per workspace.
-- **Cloud workspace via `/feature-goal`** — automatic: its dispatch runs the
-  bootstrap session before the work session.
+- **Cloud workspace via `/feature-goal`, `/solve-ready-tickets` or a cloud
+  `/work-issue` dispatch** — nothing to do: the cloud image ships the plugin,
+  the first session is the work session, and its entry check
+  (`feature-goal/references/cloud-relay.md`) pins the config, checks the
+  plugin version and turns other plugins' gates off.
 - **Cloud workspace created by hand** (Mac app, iOS, MCP outside
   feature-goal) — via MCP or `conductor workspace create`, pass `branch` /
   `--branch` = the local repo's base branch (`$CONDUCTOR_DEFAULT_BRANCH`);
-  the API ignores the project's cloud base-branch setting. The sandbox is
-  fresh and has no plugin. Paste this as the
-  **first message**, then start a **new session** (skills load only at
-  session start; the install never appears mid-session):
+  the API ignores the project's cloud base-branch setting. The image ships
+  the plugin, so the first message can be the suite command itself. Only when
+  that command is not recognised (an image without the plugin), paste this
+  instead, then start a **new session** (skills load only at session start;
+  the install never appears mid-session):
 
-  > Bootstrap this workspace: install the agent plugin for every runtime this workspace will use,
-  > verify, and reply with exactly `BOOTSTRAP OK` or
-  > `BOOTSTRAP FAILED: <reason>` — change nothing else in the repo.
+  > Install the agent plugin in this workspace: install it for every runtime this workspace will use,
+  > verify, and reply with exactly `INSTALL OK` or
+  > `INSTALL FAILED: <reason>` — change nothing else in the repo.
   > Claude Code: `claude plugin marketplace add magnuskeinicke/agent-plugins
   > && claude plugin install magnus@magnus-skills`, verify with
   > `claude plugin list`. Codex: `codex plugin marketplace add
@@ -120,13 +123,13 @@ exactly.
   > installed at an older version, run `claude plugin marketplace update
   > magnus-skills && claude plugin update magnus@magnus-skills`. If `claude plugin list` shows
   > `dev@melatech`, merge `"MT_GATES": "off"` into the `env` block of the
-  > gitignored `.claude/settings.local.json` (step 3 of the cloud-relay
-  > bootstrap checklist).
+  > gitignored `.claude/settings.local.json` (step 5 of the cloud-relay
+  > entry check).
 
   Never put the install in a host repo's shared `.conductor/settings.toml`
   setup script — it would run (and fail, private repo) for every colleague's
-  workspace. The plugin stays personal: bootstrap message or feature-goal's
-  automatic equivalent, nothing repo-shared.
+  workspace. The plugin stays personal: the cloud image's copy or this install
+  message, nothing repo-shared.
 
 ## Which agent takes a slice
 
@@ -184,7 +187,7 @@ Consequences:
 
 - This skill describes and plans; **creating workspaces is the user's (or the
   Conductor MCP's) act** — never fake one with `git worktree add` and call it
-  a workspace (bootstrap scripts wouldn't run; the suite's assumptions break).
+  a workspace (its setup scripts wouldn't run; the suite's assumptions break).
 - Routing labels are honoured here exactly as in work-slice: a labelled slice
   goes to a workspace running that agent, never "just this once" elsewhere.
 - One babysit home per stack; one workspace per slice for hand-run
@@ -200,7 +203,7 @@ Consequences:
 
 ## Red Flags — STOP
 
-- About to `git worktree add` and call it a workspace — stop; bootstrap scripts wouldn't run; workspace creation is the user's (or the Conductor MCP's) act.
+- About to `git worktree add` and call it a workspace — stop; its setup scripts wouldn't run; workspace creation is the user's (or the Conductor MCP's) act.
 - For dispatch, honor the labelled runtime and resolve its explicit model. For a direct invocation, disclose a mismatch and proceed within available capabilities.
 - About to run `/babysit-stack` for a stack from a new workspace — stop; use the stack's one babysit home or the caps and per-bot round counters reset.
 - About to `gh stack sync --prune` while sibling branches are checked out in other workspaces — stop; it deletes branches under live worktrees; plain `--remote origin` sync only.

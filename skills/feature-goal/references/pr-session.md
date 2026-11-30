@@ -200,5 +200,5 @@ Read `cloud-relay.md` for the required terminal result marker at every exit.
 Resolve the successor's profile with the registry (`implementer` for a PR,
 `babysitter` for the stack babysit), using the pinned config. Persist intended
 session/message UUIDs before creation, pass explicit model/effort, and check
-that its runtime passed bootstrap. Nothing is watching this handoff live: the
+that its runtime passed the entry check (plugin installed at the pinned version). Nothing is watching this handoff live: the
 recorded baton is what a later invocation follows.

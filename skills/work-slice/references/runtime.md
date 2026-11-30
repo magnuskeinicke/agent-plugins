@@ -15,7 +15,10 @@ engine=$(node -e 'const fs=require("node:fs"),p=require("node:path");process.std
 ```
 
 Before any config placeholders, tracker reads or stage detection, inspect the
-run's `.context/<ISSUE>/pipeline-state.md` / bootstrap checkpoint. If it names a
+run's `.context/<ISSUE>/pipeline-state.md` checkpoint. A cloud session whose
+first message carries a `## Dispatch state` block and that finds no checkpoint
+writes it first, with the entry check in
+`../../feature-goal/references/cloud-relay.md`. If the checkpoint names a
 pinned config, that file supplies **all** settings (tracker, labels, bots, gates,
 routing and reviewer conventions), not only engine flags. Propagate its absolute
 path to every constituent skill and worker brief, including `/babysit-stack`.

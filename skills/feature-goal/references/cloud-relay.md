@@ -1,4 +1,4 @@
-# Cloud bootstrap and dispatch
+# Cloud dispatch
 
 The caller's job is to hand work over, prove it started, and **end the run**.
 Relay workers handle one PR each and start their own successor, so the relay
@@ -8,11 +8,20 @@ the point of cloud dispatch, which is that the user's machine can be closed.
 Recovery and queued tracker publication happen at the **next invocation**, not
 in a watch loop.
 
+## Start directly: there is no bootstrap session
+
+The cloud image ships this plugin, and a new workspace's first session loads it
+like any other session. So the first session **is** the work session: one
+workspace creation whose first message is the workflow invocation. Nothing
+replies `BOOTSTRAP OK` and nothing waits for it. What a separate bootstrap
+session used to prepare, the worker does itself as its first act (the entry
+check below), from one message that carries everything it needs.
+
 ## Prepare a reproducible handoff
 
 Before creating work, read the routing labels on all selected tickets and
 resolve every destination with the shared runtime contract's `model --cloud`.
-Pass explicit model and effort on **every** session, including bootstrap,
+Pass explicit model and effort on **every** session, including the first,
 replacement workers and the final babysit session. A slice uses `implementer`;
 the stack babysit session uses `babysitter`. Labels choose the runtime, the
 registry chooses its model. Verify these IDs against `conductor model --json`.
@@ -39,7 +48,7 @@ The snapshot pins the **resolved commit rule** as its `commit` key
 (`commit.format` / `commit.pattern` — derived from `pr.titleRule` / `pr.scopes`
 when the host sets neither). Every relay session and the final babysit session
 read commit subjects from it (`commit-rule` / `commit-check --config <snapshot>`),
-never from a moving branch; the bootstrap checklist below verifies the written
+never from a moving branch; the entry check below verifies the written
 snapshot still carries that key.
 
 The snapshot also pins `integrationBranch` to the resolved `<BASE>` (config
@@ -59,74 +68,125 @@ branch tip. Pass the snapshot with `--config` to engine initialization and model
 resolution, including on branches cut from `<BASE>`. The engine persists the
 resolved config in its ledger.
 
-Write a bootstrap prompt file containing the feature/PRD or ticket IDs, docs
-branch/OID where applicable, claim owner, generated ticket inventory, PR → issue
-mapping, selected runtimes, resolved profiles, the exact
-config snapshot and this bootstrap checklist. These are machine state, not a
-second implementation brief. Use `--message-file` (MCP: its structured message
-argument) to transfer it; local `.context/` does not travel to a cloud workspace.
+Create the workspace with **one** call (MCP `create_workspace`, CLI
+`conductor workspace create`):
 
-1. Write the supplied snapshot and `.context/<ISSUE>/pipeline-state.md` in the
-   destination workspace, including workspace ID, docs OID, tracker mode and
-   the config path. The written snapshot must contain a `commit` key; one
-   without it is stale (pre-0.12) — re-snapshot before any work. Verify the fetched docs commit matches the supplied OID.
-2. Install the plugin for **each runtime used by the selected work**, even if
-   bootstrap itself runs in only one runtime. Claude: `claude plugin marketplace
-   add magnuskeinicke/agent-plugins`, then `claude plugin install
-   magnus@magnus-skills`; inspect `claude plugin list`. Codex: `codex plugin
-   marketplace add https://github.com/magnuskeinicke/agent-plugins.git`, then
-   `codex plugin add magnus@magnus-skills`; inspect its installed plugin list.
-   Verify both resolve the same intended plugin version (the dispatcher's
-   installed version, stated in the bootstrap prompt); record that version.
-   The cloud image can ship an older copy preinstalled, and then the
-   `marketplace add` fails because the marketplace already exists. Run
-   `claude plugin marketplace update magnus-skills` and `claude plugin update
-   magnus@magnus-skills`. When the marketplace is a local directory, run
-   `git -C <that dir> pull --ff-only` first. Re-check the version, and treat
-   a version that is still older as `BOOTSTRAP FAILED`.
-   For a feature stack, also install/check `github/gh-stack`.
-3. Check each runtime's actual tracker, GitHub, browser and gate capabilities
-   against the ticket and repo config. An in-app connector is not automatically
-   available to a CLI child or another runtime. Verify tool availability in a
-   fresh session of each required runtime after installation. Missing required
-   tools → report the concrete capability and stop before claiming the ticket.
-   **Turn off other plugins' interactive gates for this workspace.** Some
-   plugins in the sandbox ship hooks that block a command until a review or a
-   human answer happens, and an unattended run would turn that into questions.
-   For each known gate whose plugin `claude plugin list` shows, merge its
-   documented off switch into the `env` block of `.claude/settings.local.json`.
-   Never put it in the shared `.claude/settings.json`, and write only when
-   `git check-ignore -q .claude/settings.local.json` succeeds. Known gates:
-   `dev@melatech` → `"MT_GATES": "off"` (its commit-comment and PR-review
-   gates). The work session picks it up at start. Report the switches applied.
-4. Probe tracker read and write access. For GitHub, re-add a label already on
-   the issue (no label change); for Linear, check its actual connector in each
-   destination runtime. Denied tracker writes may use the caller's queue below
-   only when the caller has verified read/write access. Missing tracker reads
-   or missing caller write access is a blocker.
-   For standalone planning-write mode, run `/work-issue`'s resume/preflight
-   checks now and include its exact parent claim payload in the bootstrap
-   result for the caller to apply before starting the implementation session.
-5. Report `BOOTSTRAP OK` plus installed versions, checked runtimes and
-   `TRACKER WRITES: sandbox | planning`, or `BOOTSTRAP FAILED: <reason>`.
+- `branch` = the snapshot's `base`, as above.
+- explicit agent, `model` and `effort` from the resolved profile.
+- `env` = the off switch of every known interactive gate (entry check, step 5),
+  so the first session starts with it already set.
+- the first message = the start message below, and a session name that says
+  what the session works on (never "bootstrap").
 
-Before dispatch in planning-write mode, apply and read back the parent's claim
-through the authorized caller, using `issue-lifecycle.md`. For a standalone run,
-this is the bootstrap/worker's exact claim payload after its fresh-run preflight;
-the dispatcher only relays that payload. Record the acknowledged claim in the
-destination checkpoint. A queued claim does not reserve an issue.
+For a session added to an **existing** pipeline workspace (a relay successor, a
+replacement, the final babysit session), nothing changes: its message is the
+workflow invocation, and it reads the checkpoint the first worker wrote.
 
-Bootstrap has a three-minute bound, with status checks at 60-second intervals.
-After success, start a **fresh** work session with `/feature-goal <ISSUE>` or
-`/work-issue <ISSUE>`; it reads the persisted bootstrap state. Never launch a
-runtime whose plugin or required capabilities failed the checks.
+### The start message
+
+Line 1 is the workflow invocation and nothing else: `/feature-goal <ISSUE>`,
+`/work-issue <ISSUE>` or `/wayfinder <map> <ticket>`. Below it comes one
+`## Dispatch state` block. It is machine state, not a second implementation
+brief:
+
+- the feature/PRD or ticket IDs and URLs, the claim owner, the generated ticket
+  inventory and the PR → issue mapping;
+- the base branch, and the docs branch with its full commit OID where
+  applicable;
+- the config: either the exact `snapshot --ref <oid>` command for the worker to
+  run, or, when the dispatcher changed the config (the fan-out's dispatch
+  config), the complete snapshot in a fenced block for the worker to write
+  verbatim;
+- the selected runtimes and resolved profiles;
+- the dispatcher's installed plugin version, as the minimum the worker may run;
+- venue limits the caller already knows (for example: the app cannot run in
+  this workspace);
+- as its last line: `If the command on line 1 was not recognised as a skill of
+  this plugin, do nothing else: reply PLUGIN MISSING and stop.`
+
+Local `.context/` does not travel to a cloud workspace; this message is the
+only carrier. Transfer it with `--message-file` (MCP: its structured message
+argument).
+
+### Entry check: the worker's first act
+
+A session whose first message carries a `## Dispatch state` block, in a
+workspace that has no `.context/<ISSUE>/pipeline-state.md` yet, runs this check
+before stage detection, the claim or any tracker write. It is a minute of work
+inside the work session, never a session of its own. A session that finds the
+checkpoint skips the check and reads the checkpoint.
+
+1. **Base.** `git fetch -q origin <base>`, then
+   `git rev-list --left-right --count origin/<base>...HEAD` must print `0	0`.
+   Anything else means the workspace was created without its base branch:
+   blocked. Never repair it with a reset.
+2. **Config and checkpoint.** Write the snapshot (run the given command, or
+   write the inline copy verbatim) to
+   `.context/<ISSUE>/planning/repo-config.md`. It must contain a `commit` key
+   and the expected base; one without the key is stale (pre-0.12), so
+   re-snapshot before any work. Verify the docs commit resolves at the supplied
+   OID. Then write `.context/<ISSUE>/pipeline-state.md` from the dispatch state,
+   adding the workspace ID and deep link, the config path and the tracker mode.
+3. **Plugin version.** Read the running version from the loaded skill's own
+   path. Older than the dispatcher's: run `claude plugin marketplace update
+   magnus-skills` and `claude plugin update magnus@magnus-skills` (when the
+   marketplace is a local directory, `git -C <that dir> pull --ff-only` first),
+   start **one** fresh session in this workspace with the same start message,
+   emit the `handoff` marker and end: skills load only at session start. A
+   successor that is still older is blocked.
+4. **Other runtimes and tools**, only those the selected work uses. Codex:
+   `codex plugin marketplace add
+   https://github.com/magnuskeinicke/agent-plugins.git` (already added is
+   fine), `codex plugin add magnus@magnus-skills`, then check its plugin list
+   shows the same version. A feature stack: install `github/gh-stack` when
+   `gh extension list` lacks it. An in-app connector is not automatically
+   available to a CLI child or another runtime; never launch a runtime whose
+   plugin is missing.
+5. **Other plugins' interactive gates.** Some plugins in the sandbox ship hooks
+   that block a command until a review or a human answer happens, and an
+   unattended run would turn that into questions. For each known gate whose
+   plugin `claude plugin list` shows: check its off switch is set in this
+   session's environment (the workspace was created with it), and merge the
+   same switch into the `env` block of `.claude/settings.local.json`, so later
+   sessions in this workspace start with it. Never put it in the shared
+   `.claude/settings.json`, and write only when
+   `git check-ignore -q .claude/settings.local.json` succeeds. A switch that is
+   not set in this session: use the gate's documented per-command skip on this
+   session's own commands. Known gates: `dev@melatech` → `"MT_GATES": "off"`
+   (per command: `MT_REVIEW_SKIP=1`, `COMMENT_REVIEW_SKIP=1`).
+6. **Tracker.** Reading the ticket is the read check; a missing read is a
+   blocker. The worker's own claim is the write check. A denied write switches
+   the checkpoint to `Tracker writes: planning`: queue the claim and every
+   later write as below and carry on; the workspace (its name, or the dispatch
+   marker) is what reserves the work until a caller flushes the queue.
+
+GitHub, browser and gate access are not probed up front. The step that needs a
+capability finds out, and a missing one ends the run `blocked` with the
+concrete capability named.
+
+### Plugin missing: the install fallback
+
+On an image without the plugin, line 1 is not a skill, and the session replies
+`PLUGIN MISSING` and goes idle. Then, once per workspace: send that idle
+session the install message (for Claude `claude plugin marketplace add
+magnuskeinicke/agent-plugins`, then `claude plugin install
+magnus@magnus-skills`, verified with `claude plugin list`; for Codex the
+commands in step 4; reply `INSTALL OK` or `INSTALL FAILED: <reason>`), and after
+`INSTALL OK` start a fresh session with the same start message. A failed
+install, or a second `PLUGIN MISSING`, is a blocker with the workspace deep
+link. Never paste the workflow's instructions into a session as a substitute.
 
 ## Confirm the start, then stop
 
-Confirming the start is the caller's last act: after creating the work session,
-check its status at 60-second intervals until it reports working, bounded at
+Confirming the start is the caller's last act: after creating the workspace (or
+the work session in an existing one), check its status at 60-second intervals until it reports working, bounded at
 three minutes. A session that never leaves a pre-run status inside that bound is
 a blocker (deep link + last observed status), never a reason to keep polling.
+A first session that goes idle inside the bound has either answered
+`PLUGIN MISSING` (run the install fallback above, once) or handed off to a
+successor after a plugin update (adopt the session its `handoff` marker names):
+read its last message once to tell which.
+
 Once it is working, record the state below, report the workspace and session
 deep links, end with the resume line, and **stop** — do not read its transcript,
 do not wait for its PR, do not schedule a local follow-up.

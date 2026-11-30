@@ -205,11 +205,11 @@ sessions off each other's tickets.
 
 1. Reuse the map's cloud workspace if `## Notes` records one. Otherwise create
    one Conductor cloud workspace with `branch` = `<BASE>` (never omit it), named
-   `<map id> wayfinder`, whose first session bootstraps: install the plugin for
-   the runtime (step 2 of the bootstrap checklist in
-   [the cloud relay contract](../feature-goal/references/cloud-relay.md)),
-   turn off other plugins' interactive gates (its step 3),
-   verify the tracker connector can read and write, and reply `BOOTSTRAP OK`.
+   `<map id> wayfinder`, with other plugins' gate switches as `env`. There is
+   no bootstrap session: its first session is the first ticket's session
+   (item 2), started with the start message of
+   [the cloud relay contract](../feature-goal/references/cloud-relay.md), and
+   that session runs the entry check itself.
    Record the workspace id in the map's Notes.
 2. Start one fresh session per AFK frontier ticket with the entire message
    `/wayfinder <map> <ticket>`, using the model and effort from

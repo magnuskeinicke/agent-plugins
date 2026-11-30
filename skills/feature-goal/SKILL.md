@@ -17,7 +17,7 @@ argument-hint: "[feature issue id | PRD issue id] [local]"
 
 Runtime and model selection: read [the shared runtime contract](../work-slice/references/runtime.md) before launching workers or sessions. Use the registry role for `feature-goal`; supporting skills inherit the caller’s resolved role.
 
-At entry, resolve bootstrap/checkpoint configuration under the shared runtime
+At entry, resolve dispatch/checkpoint configuration under the shared runtime
 contract **before** placeholders, tracker reads or stage detection. A pinned
 config takes precedence over the checked-out branch for every setting and is
 passed to all constituent skills; a missing named snapshot blocks the run.
@@ -121,7 +121,7 @@ A run ends at exactly five kinds of boundary:
   re-invoke. This is the **only** point where the pipeline waits on the human
   for input.
 - **Relay dispatched (outside sessions)** — the pipeline workspace is
-  bootstrapped and a worker session is confirmed working. Report the deep links
+  created and its first worker session is confirmed working. Report the deep links
   and stop; the relay runs unattended and the next invocation reconciles it
   (`references/cloud-relay.md`).
 - **Baton passed (PR workers only)** — a PR worker created and recorded its
@@ -130,7 +130,7 @@ A run ends at exactly five kinds of boundary:
   session's babysit of its own PR, or the stack-wide babysit, ended NOT MET
   with only `needs-human` items (judgement-call threads, stuck CI, an
   exhausted fix cap — never an unavailable review bot), a slice's loop hard-stopped (gut-check block), a
-  bootstrap failed, or a relay session died twice on the same slice. Report
+  worker's entry check failed, or a relay session died twice on the same slice. Report
   each blocker plainly as the stop reason; the human unblocks, then
   re-invokes.
 - **Done** — current-head babysit GOAL MET, QA handoff and PR issue links verified,
@@ -335,9 +335,11 @@ comment) · none of those = not yet worked.
 
 ### From outside the pipeline workspace (planning / dispatching session)
 
-Follow [cloud bootstrap and dispatch](references/cloud-relay.md): transfer
-an immutable planning config, install every required runtime, start or adopt
-the relay, confirm the worker session reaches working — then **stop**. One PR
+Follow [cloud dispatch](references/cloud-relay.md): create the pipeline
+workspace with the start message as its first message (no bootstrap session:
+the first session is PR session 1, and its entry check pins the planning
+config), or adopt the running relay, confirm the worker session reaches
+working — then **stop**. One PR
 per worker; workers start their own successors, so no caller stays behind to
 watch them. A later invocation takes exactly one reconcile step (recover a
 silent death, adopt a handoff, flush queued writes, read a terminal verdict).
@@ -346,8 +348,9 @@ silent death, adopt a handoff, flush queued writes, read a terminal verdict).
 
 Use the queue and flush protocol in [cloud-relay.md](references/cloud-relay.md).
 Queued writes are durable in the workspace: the invocation that finds them
-applies them and verifies the final QA handoff before DONE. Runtime tool access
-is checked during bootstrap; a denied tracker write is never silently dropped.
+applies them and verifies the final QA handoff before DONE. The worker's
+entry check and first claim settle the tracker mode; a denied tracker write is
+never silently dropped.
 
 ### Inside the pipeline workspace (PR session)
 
@@ -544,14 +547,14 @@ head and use the reference's one-line form. Otherwise finish capture before QA.
   grilling gate, relay dispatched, baton passed, Blocked, or DONE — always with
   the resume line. Never spin-poll sessions inside one invocation: from outside
   the pipeline workspace the only polling allowed is the bounded three-minute
-  start confirmation (and the same bound on bootstrap), after which the run ends
+  start confirmation, after which the run ends
   whatever the cloud is doing.
 
 ## Workflow Boundaries
 
 **This skill orchestrates the feature pipeline as a re-entrant stage machine with the grill as its only human gate — planning here, then a relay of one-PR sessions in one cloud workspace (each babysitting its own PR to GOAL MET before the next is cut), then a stack-wide babysit session — sequencing the constituent skills, never re-implementing them.**
 
-- **DOES**: run the grill inline (the one gate) and make it cover every downstream decision; run `/to-prd` (PRD ticket under the feature ticket) and `/to-issues` (slices under the PRD ticket) in pipeline mode (no user checks, no next-command handoffs) and commit + push the planning docs they write; create or adopt the pipeline workspace (bootstrap plugin + gh-stack) and start PR session 1; as a PR session, claim one slice, cut its `gh stack` branch, run work-slice Steps 3–8 (link the PR, babysit it to GOAL MET, capture + publish its evidence, stamp the verdict on its dispatch comment), start the next session, end; as the babysit session, run the stack-wide `/babysit-stack` to its verdict, draft the QA test plan, walk it literally on the top of the stack, post the QA handoff and finalize tracker statuses; from outside, start / reconcile the relay in one step and stop; keep `.context/<ISSUE>/pipeline-state.md`; end every run with the resume line.
+- **DOES**: run the grill inline (the one gate) and make it cover every downstream decision; run `/to-prd` (PRD ticket under the feature ticket) and `/to-issues` (slices under the PRD ticket) in pipeline mode (no user checks, no next-command handoffs) and commit + push the planning docs they write; create or adopt the pipeline workspace, whose first session is PR session 1 (it runs the entry check itself); as a PR session, claim one slice, cut its `gh stack` branch, run work-slice Steps 3–8 (link the PR, babysit it to GOAL MET, capture + publish its evidence, stamp the verdict on its dispatch comment), start the next session, end; as the babysit session, run the stack-wide `/babysit-stack` to its verdict, draft the QA test plan, walk it literally on the top of the stack, post the QA handoff and finalize tracker statuses; from outside, start / reconcile the relay in one step and stop; keep `.context/<ISSUE>/pipeline-state.md`; end every run with the resume line.
 - **DOES NOT**: answer the grill for the human, ask the human anything after the grill, write anything but claim/status fields, labels and the one `## QA handoff` on the feature ticket, treat `<HITL>` as a stop, work more than one PR in a worker session, implement / fix / review / babysit code outside the pipeline workspace (cloud mode), own review-loop internals (the engine CLI does) or CI/bot/thread mechanics (`/babysit-stack` does), merge/approve/mark ready/mark the human parent done, or relocate the venue-neutral standalone commands (`/work-issue` and `/daily-ticket-manager` run wherever the user starts them; `/solve-ready-tickets` does its own fan-out and is none of this skill's business).
 
 ## Red Flags — STOP
@@ -562,8 +565,8 @@ head and use the reference's one-line form. Otherwise finish capture before QA.
 - About to cut a slice's branch on a predecessor whose `## Cloud dispatch` lacks `babysit: GOAL MET` — stop: resume that slice's Step 7 first.
 - About to implement from the planning caller — stop: a PR worker owns implementation; the caller dispatches, reconciles and flushes tracker writes.
 - About to poll, watch or sit on a running cloud session from outside the pipeline workspace — stop: confirm it is working, report the deep link, end the run. The relay starts its own successors; a local process waiting on it is the failure this design exists to prevent.
-- About to send `/feature-goal` into a **fresh** cloud workspace whose plugin was never installed — stop: the sandbox has no plugin and skills load only at session start; bootstrap session (or inline install in the handed-off workspace) first.
-- About to paste slice instructions inline into a cloud session because bootstrap failed — stop: a failed bootstrap is Blocked (deep link + reason), not a workaround invitation.
+- About to create a bootstrap session before the work session — stop: the image ships the plugin, so the workspace's first message is the start message and the worker runs the entry check itself. The install message is only the fallback after a `PLUGIN MISSING` reply.
+- About to paste slice instructions inline into a cloud session because the plugin is missing or the entry check failed — stop: that is Blocked (deep link + reason), not a workaround invitation.
 
 ## Verification
 
@@ -579,7 +582,7 @@ Before reporting done:
 - [ ] The reported stage matches live markers (`PRD:` sub-issue of the feature ticket, slice sub-issues of the PRD ticket, `## Cloud dispatch` comments, `gh pr list --state all`) — not conversation memory or the checkpoint alone.
 - [ ] After the grill, the human was asked nothing: `/to-prd` and `/to-issues` ran in pipeline mode; every assumption made downstream is recorded on its ticket/PR and listed in the report.
 - [ ] Planning docs (`CONTEXT.md`, `docs/adr/**`, `docs/agents/**`) were committed **and pushed** before the relay started; `git status --porcelain` shows none left over; the docs branch is in the checkpoint and every dispatch comment.
-- [ ] Cloud mode: the run ended as soon as the relay was confirmed working — no invocation waited on, polled or babysat a cloud session from outside beyond the bounded start confirmation. The checkpoint records `Tracker writes: sandbox | planning` from the bootstrap probe; under `planning`, every denied tracker write is a staged file that an outside invocation flushed (no marker silently dropped). Exactly one pipeline workspace for the stack, created with `branch` = the snapshot's `base` (or handed off); every worked slice's ticket carries exactly one `## Cloud dispatch` comment (workspace deep link, the session that worked it, docs branch); this session worked at most one PR and, if it did, started exactly one successor session before ending.
+- [ ] Cloud mode: the run ended as soon as the relay was confirmed working — no invocation waited on, polled or babysat a cloud session from outside beyond the bounded start confirmation. The checkpoint records `Tracker writes: sandbox | planning` from the worker's entry check and first claim; under `planning`, every denied tracker write is a staged file that an outside invocation flushed (no marker silently dropped). Exactly one pipeline workspace for the stack, created with `branch` = the snapshot's `base` (or handed off); every worked slice's ticket carries exactly one `## Cloud dispatch` comment (workspace deep link, the session that worked it, docs branch); this session worked at most one PR and, if it did, started exactly one successor session before ending.
 - [ ] Every completed slice has a draft PR verified from durable markers (remote branch, `gh pr view`: draft, base = predecessor's branch), `gh stack view --json` shows the chain bottom → top, and `<NEXT>` has exactly one carrier or the report names why none does (stack complete).
 - [ ] Every PR a session opened was babysat to a terminal verdict in that same session before any successor was started; `babysit: GOAL MET` is stamped on its slice's `## Cloud dispatch` comment (local: slice checkpoint `COMPLETE`); no slice branch was cut on a predecessor short of that.
 - [ ] The stack-wide babysit ran as its own fresh session in the pipeline workspace; its verdict was read from the transcript plus live PR state, never assumed.

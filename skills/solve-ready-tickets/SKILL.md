@@ -18,7 +18,7 @@ argument-hint: "[apply|dry-run] [max N]"
 
 Runtime and model selection: read [the shared runtime contract](../work-slice/references/runtime.md) before launching workers or sessions. Use the registry role for `solve-ready-tickets`; supporting skills inherit the caller’s resolved role.
 
-At entry, resolve bootstrap/checkpoint configuration under the shared runtime
+At entry, resolve dispatch/checkpoint configuration under the shared runtime
 contract **before** placeholders, tracker reads or stage detection. A pinned
 config takes precedence over the checked-out branch for every setting and is
 passed to all constituent skills; a missing named snapshot blocks the run.
@@ -281,28 +281,28 @@ For each `dispatch` ticket, in parallel:
      and no worktree of its own).
    - **agent** = the supported runtime selected in Step 1, else this runtime's
      agent. Resolve `<CLOUD-MODEL>` as `model` + `effort` for every session.
-   - **first session** = bootstrap. The cloud MCP `create_workspace` creates
-     this session too: pass the bootstrap prompt as `message` and a bootstrap
-     `sessionName` in that call; do not start a second bootstrap concurrently.
-2. **Bootstrap and work session** — follow
-   [cloud bootstrap and dispatch](../feature-goal/references/cloud-relay.md).
+   - **first session** = the work session. The cloud MCP `create_workspace`
+     creates it too: pass the start message as `message`, the gates' off
+     switches as `env`, and `work-issue <ISSUE>` as `sessionName` in that call.
+     There is no bootstrap session.
+2. **Start message** — follow
+   [cloud dispatch](../feature-goal/references/cloud-relay.md).
    Prepare a separate dispatch configuration from the resolved repo config,
    setting only `labels.agentReady` to the resolved `<AGENT-READY>` value
    (including the `agent:ready` fallback). Preserve every other setting and
    leave the source config and any incoming pinned snapshot untouched. Freeze
-   this dispatch config as the worker's pinned snapshot and transfer it during
-   bootstrap. This supplies the claim label through `work-issue`'s existing
+   this dispatch config as the worker's pinned snapshot and carry it inline in
+   the start message's `## Dispatch state` block. This supplies the claim label through `work-issue`'s existing
    configuration handling; standalone `work-issue` defaults stay unchanged.
-   Check the selected runtime's
-   plugin, tracker, GitHub, browser and gate access in a fresh session. Start
-   `/work-issue <ISSUE>` only after `BOOTSTRAP OK`. Its instruction remains the
-   ticket invocation; bootstrap state points to the dispatch config snapshot
-   and holds the runtime metadata. The worker claims the issue by
+   Line 1 of the start message is `/work-issue <ISSUE>`: the instruction
+   remains the ticket invocation, and the dispatch state below it holds the
+   config snapshot and the runtime metadata. The worker runs the entry check
+   (base, snapshot, plugin version, gates, tracker) itself, then claims the issue by
    removing only `<AGENT-READY>` and moving it to `<IN-PROGRESS>`, then runs
    the existing `work-issue` implement → review/fix → draft PR → babysit → QA
-   handoff and tracker-finalization loop. In planning-write mode, apply and read
-   back the bootstrap/worker's exact claim payload before starting the work
-   session, per `cloud-relay.md`. Do not copy or shorten the loop in the prompt.
+   handoff and tracker-finalization loop. A worker whose claim is denied queues
+   it and carries on; a later run flushes that exact payload, per
+   `cloud-relay.md`. Do not copy or shorten the loop in the prompt.
 3. **Confirm and detach** — persist one supervisor state per workspace, confirm
    each work session reaches working (bounded, per the reference), report the
    deep links and **end the run**. The worker claims, implements, reviews,
@@ -330,10 +330,10 @@ Mode: apply | dry-run   ·   In queue: <n>   ·   Dispatched now: <k>   ·   Lim
 | <id-1>   | <short title> | dispatch  | workspace <deep link> · GOAL MET + QA handoff |
 | <id-2>   | <short title> | dispatch  | workspace <deep link> · Blocked: needs-human thread |
 | <id-3>   | <short title> | escalate  | declined → re-triage (manager)             |
-| <id-4>   | <short title> | —         | dispatch failed: BOOTSTRAP FAILED (<link>) |
+| <id-4>   | <short title> | —         | dispatch failed: PLUGIN MISSING (<link>)   |
 
 ## Needs me
-- <id-4> — <title> — bootstrap failed; the workspace exists but nothing is running in it.
+- <id-4> — <title> — the plugin is missing and its install failed; the workspace exists but nothing is running in it.
 - <id-5> — <title> — <concrete blocker from the worker/supervisor> — <workspace/PR deep link>.
 
 ## Declined — bounced back for re-triage
@@ -373,7 +373,7 @@ workspaces before selecting new tickets.
 
 **This skill drains the agent-ready queue by fanning it out: it selects, triages, and gives each ticket its own cloud workspace running `/work-issue`. It writes no code.**
 
-- **DOES**: sweep existing workspaces, select the repo's unclaimed `<AGENT-READY>` queue, triage, decline escalations, and by default create one cloud workspace per eligible ticket (optional `max N`); bootstrap the selected runtime, invoke `/work-issue <ISSUE>`, confirm each session started, apply exact queued tracker operations found from earlier runs, and report deep links. Explicit `dry-run` only inspects and previews.
+- **DOES**: sweep existing workspaces, select the repo's unclaimed `<AGENT-READY>` queue, triage, decline escalations, and by default create one cloud workspace per eligible ticket (optional `max N`); start each workspace directly on `/work-issue <ISSUE>` (no bootstrap session), confirm each session started, apply exact queued tracker operations found from earlier runs, and report deep links. Explicit `dry-run` only inspects and previews.
 - **DOES NOT**: write, review, or fix code; create git branches or worktrees itself; run the development/review loop, Playwright, or gates; open, comment on, or babysit a PR; originate claims (the worker owns them); write to the tracker beyond declines and worker-authored queued operations; merge, mark PRs ready, approve, originate issue completion, run compliance, or create/close tickets outside exact worker-authored queued finalization.
 
 ## Red Flags — STOP
@@ -400,7 +400,7 @@ Before reporting done:
 - [ ] Selection paged the repo-scoped trigger queue to exhaustion, applied no implicit assignee/ready-for-dev filter, and treated `agent:ready` as a trigger rather than a runtime. Only explicit `max N` capped new workspaces.
 - [ ] Nothing in this run wrote, tested, or committed code, created a git branch/worktree itself, ran the development/review loop, or touched a PR.
 - [ ] No ticket was claimed here — the worker performed its own claim; the caller only applied queued operations when tracker access required it.
-- [ ] Every dispatched ticket has exactly one workspace, named `<ISSUE> …`, created with `branch` = the snapshot's `base`, whose work session's entire prompt is `/work-issue <ISSUE>` — after a bootstrap session that replied `BOOTSTRAP OK`.
+- [ ] Every dispatched ticket has exactly one workspace, named `<ISSUE> …`, created with `branch` = the snapshot's `base`, whose first session is the work session: line 1 of its start message is `/work-issue <ISSUE>`, followed only by the `## Dispatch state` block. No bootstrap session was created.
 - [ ] The dispatcher authored only decline notes and applied only exact worker-authored queued operations (comments, labels, assignee and status), reading each effect back. Finalization verified parent technical review, generated descendants Done and correct PR issue links. No tracker attachments.
 - [ ] Declined tickets: `<AGENT-READY>` **and** `<RISK:>*` cleared in one additive write, every other label preserved, no routing label added, status unchanged, no workspace created.
 - [ ] The Step 4 report accounts for every queue ticket — completed, blocked, declined, failed to dispatch, or left to another owner — with **deep links**, and names every item that needs me.
