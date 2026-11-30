@@ -45,10 +45,8 @@ sources:
       request: skills/github-review (kramme:pr:github-review),
       skills/linear-review-pr (kramme:linear:review-pr),
       skills/pr-code-review (kramme:pr:code-review),
-      skills/pr-product-review (kramme:pr:product-review), skills/humanize
-      (kramme:text:humanize) and skills/adversarial-review
-      (kramme:pr:adversarial-review — refreshed separately, see the
-      trackbed-adversarial-review entry), plus the files they load from the plugin root:
+      skills/pr-product-review (kramme:pr:product-review) and skills/humanize
+      (kramme:text:humanize), plus the files they load from the plugin root:
       scripts/{collect-review-diff,resolve-base,review-tree-fingerprint,verify-rewrite-state}.sh,
       scripts/lib/, scripts/dev-server/, hooks/confirm-review-artifacts.txt,
       shared/pr-review/references/model-selection.md and
@@ -57,16 +55,15 @@ sources:
       `magnus:`, frontmatter `name:` drops the namespace, and each SKILL.md
       gets one note under its title covering this provenance, the Codex
       plugin-root and reviewer-launch fallbacks, and upstream-only `kramme:*`
-      skill mentions. Three magnus additions are marked inline: github-review
-      takes `--adversarial` and runs adversarial-review as a fourth pass; the
-      adversarial runner defaults its model and effort to the engine's
-      `reviewer` role; and shared/pr-review/references/model-selection.md
-      pins every review subagent to that role (Claude opus / Codex
-      gpt-6.2-sol, both high) instead of inheriting the session model. One
-      fix: adversarial-review's assets/review-result.schema.json drops the
-      findings `allOf` (OpenAI strict structured output rejects it); the
-      runner's own jq check still enforces the severity/action pairing.
-      Three more fixes came from the first adversarial run on this vendoring:
+      skill mentions. One magnus addition is marked inline:
+      shared/pr-review/references/model-selection.md pins every review
+      subagent to the engine's `reviewer` role (Claude opus / Codex
+      gpt-6.2-sol) instead of inheriting the session model. Upstream's
+      different-provider adversarial review (kramme:pr:adversarial-review,
+      vendored 2026-10-20 and run as Gate 5 of the engine loop from
+      2026-11-13) was removed on 2026-11-27, with github-review's
+      `--adversarial` pass and the two model-selection clauses about it.
+      Three fixes came from the first adversarial run on this vendoring:
       github-review creates its worktree with hooks disabled;
       pr-code-review and pr-product-review ignore a git-tracked previous
       report; and pr-code-review always launches the slop meta-review, as
@@ -77,35 +74,4 @@ sources:
     vendored_ref: f493eee798fdcc8aedff6dd4ed894671f16d642b
     vendored_version: "0.88.0"
     license: MIT
-    last_reviewed_at: 2026-10-20
-  - id: trackbed-adversarial-review
-    url: https://github.com/Abildtoft/kramme-cc-workflow/tree/5b9cb7d53bf88336c14cf958ccbf2f6d88ead67a/trackbed/skills/pr%3Aadversarial-review
-    title: "trackbed — pr:adversarial-review (Gate 5 of pr:review-convergence)"
-    rationale: >
-      skills/adversarial-review (SKILL.md, scripts/run-adversarial-review.sh,
-      references/sources.yaml) refreshed from trackbed 1.0.1 so the engine's
-      Gate 5 runs upstream's hardened runner: restricted PATH, per-run prompt
-      region tokens, Codex isolation overrides, and the Conductor cloud
-      session mode. Magnus edits, marked inline: the Model Invocation Contract
-      names the engine convergence loop and the repo's `adversarial.enabled`
-      config as the standing opt-in (upstream: the user's
-      `--adversarial-review` flag); the runner takes model and effort from
-      the engine `reviewer` role and passes the effort to every provider; it
-      reads a Codex session's `agentMessage` reply from the Conductor
-      transcript (upstream matched only `assistant`, so cloud Codex reviews
-      always blocked); a cloud Codex reviewer may inspect files with
-      non-mutating commands (upstream forbade all commands, leaving it the
-      patch text alone); the
-      result schema keeps this plugin's dropped findings `allOf` (OpenAI
-      strict output rejects it). The convergence policy itself
-      (trackbed skills/pr:review-convergence, Gate 5 rules: run after a
-      converged pass, attest the final tree, revalidate untrusted findings,
-      disagreements decided outside the fixer, fail closed) is ported into
-      engine/lib/adversarial.mjs and engine/cli.mjs rather than vendored;
-      upstream's user decision on a disagreement becomes the engine
-      adjudicator, because this pipeline has no human gate after the grill.
-    usage: vendored
-    vendored_ref: 5b9cb7d53bf88336c14cf958ccbf2f6d88ead67a
-    vendored_version: "1.0.1"
-    license: MIT
-    last_reviewed_at: 2026-11-13
+    last_reviewed_at: 2026-11-27

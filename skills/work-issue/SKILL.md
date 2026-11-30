@@ -93,7 +93,7 @@ Checkpoint every boundary using work-slice’s stage names. Reality wins over th
 
 ## Step 3 — Implement + review loop (engine CLI)
 
-Work-slice Step 3 applies verbatim — implement pass, then the engine-CLI review ⇄ fix loop (`init → plan → collect → decide → apply-fix → adjudicate → report`, loop control from the CLI's JSON output), then the Playwright user-story loop (max 3) on user-facing changes. That loop is **verification only — it captures nothing** (3.5); the only artifacts it leaves are the `evidence/verification.jsonl` rows every gate run appends (`../work-slice/references/pr-evidence.md`). All visual evidence comes from Step 7, after GOAL MET. The run contract you write to `.context/<issue-id>/contract.md` maps this way:
+Work-slice Step 3 applies verbatim — implement pass, then the engine-CLI review ⇄ fix loop (`init → plan → collect → decide → apply-fix → adjudicate → coderabbit → report`, loop control from the CLI's JSON output; the CodeRabbit CLI pass follows the roster rounds, `../work-slice/references/coderabbit-pass.md`), then the Playwright user-story loop (max 3) on user-facing changes. That loop is **verification only — it captures nothing** (3.5); the only artifacts it leaves are the `evidence/verification.jsonl` rows every gate run appends (`../work-slice/references/pr-evidence.md`). All visual evidence comes from Step 7, after GOAL MET. The run contract you write to `.context/<issue-id>/contract.md` maps this way:
 
 - slice id = the issue id; **Kind = delta**, with sibling features as the exemplars (there is no skeleton — mirror existing siblings; provenance rules stay binding).
 - acceptance criteria = Step 2's, verbatim; where-to-look = the ticket's pointers, or omit to let the implementer discover.
@@ -174,7 +174,7 @@ Then report and stop.
 - **Evidence is captured once, after GOAL MET.** The Playwright loop in Step 3 verifies and keeps nothing; Step 7b — the walk of the QA test plan — is the only capture, and its files serve both the PR body and the handoff. Reuse captures only while their manifest `sourceHead` matches the live PR head. Later fixes require Step 7a again after fresh GOAL MET; replace the existing body and handoff content.
 - **No human gates.** `<HITL>` becomes a recorded assumption; a non-lean ticket is worked with a disclosed concern; `<SKIP>` tickets are handed to `/work-slice` / `/feature-goal` **in this invocation**, never bounced to the user. The only stops are safety stops and babysit's `needs-human` escalations.
 - Never create a worktree or branch; never rename the Conductor branch; no stack commands (nothing to stack).
-- All constituent caps respected (5 review rounds, 3 Playwright, babysit's fix/thread caps and 5 rounds per bot) — caps exhausted → escalate on the PR, never grind. Bot reviews happen on GitHub only; never run a review CLI.
+- All constituent caps respected (5 review rounds, 3 Playwright, babysit's fix/thread caps and 5 rounds per bot) — caps exhausted → escalate on the PR, never grind. Bot reviews on the PR happen on GitHub, through babysit; the only review CLI run is the CodeRabbit CLI pass the engine emits inside the review loop (max 5 reviews, skipped and disclosed when unavailable).
 - The review loop runs **once** per ticket, including across re-invocations — persistence after it is babysit, not more review rounds.
 - Label writes stay additive; never stamp `<AGENT-READY>` or `labels.sliceNext` on anything; follow-up tickets come only from `followups` and verified discoveries (never scope creep, never one per finding).
 - **Persistence is re-invocation, never a stop-hook.** A run ends at GOAL MET or Blocked (`needs-human` only), always with the resume report; pending CI or bot rounds are waited on by babysit, never a reason to end.
@@ -207,7 +207,7 @@ Then report and stop.
 - A fresh run needs a clean virgin worktree. On resume, resolve the saved stage and owned edits first; a non-virgin branch alone does not block an existing run.
 - About to create/rename a branch or run a stack command — stop: keep Conductor's checkout, base stays `<BASE>`.
 - About to re-run the review loop after its verdict on a re-invocation — stop: converged or stalled, the result stands; leftovers ride the PR.
-- About to run a review CLI — stop: bot reviews happen on GitHub, through babysit.
+- About to run a review CLI the engine did not emit — stop: the CodeRabbit CLI runs only as the review loop's `coderabbit-review` command; the PR's bot reviews happen on GitHub, through babysit.
 - About to mark the issue done or the PR ready on GOAL MET — stop: move the parent to `<IN-REVIEW>` after Step 7; keep the PR draft and mark only owned generated descendants `<DONE>`.
 
 ## Verification

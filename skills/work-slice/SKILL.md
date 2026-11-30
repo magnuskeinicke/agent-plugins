@@ -197,11 +197,11 @@ Extract the provenance array to `.context/<slice-id>/provenance.json`, then:
 
 ```bash
 # gate values from implement-result.json; --commit-type/--commit-scope = the PR's type/scope
-node "$engine" init --slice <slice-id> --base <base> --host <claude|codex> \
+node "$engine" init --slice <slice-id> --base <base> \
   --tests-green <bool> --committed <bool> --commit-type <type> --commit-scope <scope>
 ```
 
-`--host` is the runtime you are running in; it picks the other provider for Gate 5 (`references/convergence.md`). `init` reports whether Gate 5 is on (`adversarial`).
+`init` reports whether the CodeRabbit CLI pass is on (`coderabbit`) — the pre-PR review/fix rounds that follow the roster rounds (`references/coderabbit-pass.md`).
 
 `resumed: true` means a prior run's state exists — run `status` and continue at the phase it names instead of restarting.
 
@@ -227,9 +227,11 @@ node "$engine" decide --slice <id> --verdicts <verdicts.json>
 # action=adjudicate → adjudicate → run ONE fresh agent with the emitted prompt (never the fix implementer)
 #                     → apply-adjudication --rulings <rulings.json>
 # action=incomplete → preserve the pending round; retry missing tasks once, then report a blocker.
-# action=adversarial-review → Gate 5 (references/convergence.md): run `command` (background, ≥60 min timeout
-#                     on Claude Code), wait for statusFile, then `adversarial` → collect → validator → decide
-# action=blocked    → Gate 5 failed closed: report it; the PR still opens, verdict in ## Notes
+# action=coderabbit-review → the CodeRabbit CLI pass (references/coderabbit-pass.md): run `command`
+#                     (background, ≥30 min timeout on Claude Code), wait for statusFile, then
+#                     `coderabbit` → collect → validator → decide. Its fixes go back to the CLI
+#                     (apply-fix prints the next coderabbit-review), max 5 reviews. A CLI that
+#                     cannot review is skipped and disclosed by `coderabbit`, never a blocker.
 # action=converged|stalled|hard-stop → report the terminal loop result:
 node "$engine" report --slice <id>
 node "$engine" followups --slice <id>   # the only follow-up ticket candidates (Step 4)
@@ -258,7 +260,7 @@ Ground rules, regardless of mechanism:
 - `--head` = the implement pass's commit on the **first** `plan` only; `apply-fix` records each fix head itself, so later `plan` calls omit it. After each `apply-fix`, update the checkpoint's `Head`, and recompute the next `plan`'s file flags from the **fix range** (`<prevHead>..<newHead>`) with the whole-slice provenance from the fix result.
 - Never hand-edit `.context/<slice-id>/ledger.json` or a findings file — findings enter through reviewer output files, decisions exit through the CLI.
 
-The stop conditions live in the CLI (convergence, two-round stall, per-fingerprint deferral, hard cap 5 rounds — a safety boundary, not a target — plus Gate 5: convergence requires the other provider's review of the final tree, and its fixes are capped at 3 cycles). A non-converged stop reports `stalled — shipped with N open findings (CR-…)`, never a silently exhausted cap.
+The stop conditions live in the CLI (convergence, two-round stall, per-fingerprint deferral, hard cap 5 rounds — a safety boundary, not a target — plus the CodeRabbit CLI pass after convergence: at most 5 CLI reviews, each fix re-reviewed by the CLI). A non-converged stop reports `stalled — shipped with N open findings (CR-…)`, never a silently exhausted cap.
 
 ### 3.4 Read out the result
 
@@ -420,7 +422,7 @@ The captured files stay in `.context/<slice-id>/evidence/media/` and on `<MEDIA-
 - **Contract freeze:** a delta never alters the skeleton's published contract (schema/types/API shape). A needed contract change stops the slice and escalates — the stack gets restructured, not quietly edited.
 - **Consolidation never widens a slice:** in-slice extraction only within this slice's own new code + at most one existing call site; anything wider is a follow-up only when `followups` selects it (Step 4, `references/followups.md`), named in the PR body's `## Notes` (Step 5). Everything else is a note or nothing.
 - **No pre-PR confirmation gate.** Once the loop finishes, open the draft PR automatically (Step 4→5); the only skips are "no committed diff" and a gut-check hard-stop. Never promote it to ready or merge — that stays the human's call on the draft.
-- **Babysit is part of the slice** (Step 7) unless an orchestrator owns the stack's babysit, and **Step 8 follows it** — evidence belongs to a finished PR. Bot reviews happen on GitHub only — never run a review CLI.
+- **Babysit is part of the slice** (Step 7) unless an orchestrator owns the stack's babysit, and **Step 8 follows it** — evidence belongs to a finished PR. Bot reviews on the PR happen on GitHub, through babysit; the only review CLI you run is the command the engine emits as `coderabbit-review` (Step 3.3).
 
 ---
 
@@ -443,7 +445,8 @@ Inspired by kramme-cc-workflow (MIT) — https://github.com/Abildtoft/kramme-cc-
 - About to embed a screenshot or video in the slice ticket's `## QA evidence` — stop: that comment is text only; visual proof lives in the PR body and the human ticket's handoff.
 - About to recapture for the ticket handoff, or capture a second set of scenes for the same PR — stop: one capture stage per PR; the handoff re-uses the published files.
 - About to report the run done on a NOT MET babysit by capturing anyway — stop: no GOAL MET, no evidence; report the blockers and end.
-- About to wait for a bot review yourself, or run a review CLI — stop: babysit owns the waiting and bot reviews happen on GitHub.
+- About to wait for a bot review yourself, or run a review CLI the engine did not emit — stop: babysit owns the waiting and the PR's bot reviews; the CodeRabbit CLI runs only as the engine's `coderabbit-review` command.
+- About to install the CodeRabbit CLI, log it in, wait out its rate limit, or call the loop blocked because it cannot review — stop: run `coderabbit`; it records the skip and the loop carries on.
 - About to skip an engine command, re-derive its verdict, or hand-edit `.context/<slice-id>/ledger.json` / a findings file — stop: the CLI owns the loop.
 - About to re-prompt or continue a previous pass's writer agent (implement, fix, adjudicator, Playwright fix) — stop: spawn a fresh one and hand it the files.
 - About to start a second dev server for a Playwright round — stop: reuse the instance already serving; a bound-but-wrong port goes to the user.

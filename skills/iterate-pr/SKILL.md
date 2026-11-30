@@ -13,7 +13,7 @@ argument-hint: "[PR number | issue id | nothing = current branch's PR]"
 
 Runtime and model selection: read [the shared runtime contract](../work-slice/references/runtime.md) before launching workers or sessions. Use the registry role for `iterate-pr`; supporting skills inherit the caller’s resolved role.
 
-Take an **existing PR** and run the same bounded **review ⇄ fix loop** `/work-slice` uses — the plugin's **engine CLI** drives gut-check, the roster reviewers, the relevance validator, the finding ledger (stable `CR-NNN` ids), test-first fix passes, and the stop conditions — without any of the pipeline around it. No PRD, no slice claim, no Playwright during its review loop. The loop converges (or stalls), the fixes are pushed to the PR branch, and a `/babysit-stack` finish stage babysits the PR the rest of the way to "in order" — CI green, the GitHub review bots satisfied in order, threads resolved — waiting for each bot round itself. **Run the skill again to resume** after a Blocked stop.
+Take an **existing PR** and run the same bounded **review ⇄ fix loop** `/work-slice` uses — the plugin's **engine CLI** drives gut-check, the roster reviewers, the relevance validator, the finding ledger (stable `CR-NNN` ids), test-first fix passes, the CodeRabbit CLI pass that follows the roster rounds, and the stop conditions — without any of the pipeline around it. No PRD, no slice claim, no Playwright during its review loop. The loop converges (or stalls), the fixes are pushed to the PR branch, and a `/babysit-stack` finish stage babysits the PR the rest of the way to "in order" — CI green, the GitHub review bots satisfied in order, threads resolved — waiting for each bot round itself. **Run the skill again to resume** after a Blocked stop.
 
 Division of labour with the siblings:
 
@@ -100,12 +100,12 @@ Resolve `engine` from the loaded skill’s real path using the shared runtime co
 **Start the loop:**
 
 ```bash
-node "$engine" init --slice pr-<n> --base origin/<baseRefName> --host <claude|codex> \
+node "$engine" init --slice pr-<n> --base origin/<baseRefName> \
   --tests-green <bool> --committed true [--max-rounds <n>] \
   --commits-since <head> [--issue <ISSUE>] --commit-type <type> [--commit-scope <scope>]
 ```
 
-`--host` is the runtime you are running in; it picks the other provider for Gate 5, the different-provider review that must attest the final tree before the loop converges (`../work-slice/references/convergence.md`).
+`init` reports whether the CodeRabbit CLI pass is on (`coderabbit`): after the roster rounds converge, `coderabbit review --agent` reviews the committed branch and its accepted findings are fixed and re-reviewed, at most 5 reviews (`../work-slice/references/coderabbit-pass.md`). It runs before this skill pushes, so the PR's own CodeRabbit round in babysit starts from a branch the CLI already went over.
 
 `--commits-since <head>` scopes the engine's commit-subject checks to the commits this run adds — the PR's existing commits are not rewritten (this skill never force-pushes).
 
@@ -128,9 +128,11 @@ node "$engine" decide --slice pr-<n> --verdicts <verdicts.json>
 # action=adjudicate → adjudicate → run ONE fresh agent with the emitted prompt (never the fix implementer)
 #                     → apply-adjudication --rulings <rulings.json>
 # action=incomplete → preserve the pending round; retry missing tasks once, then report a blocker.
-# action=adversarial-review → Gate 5 (../work-slice/references/convergence.md): run `command` (background,
-#                     ≥60 min timeout on Claude Code), wait for statusFile, then `adversarial` → collect → validator → decide
-# action=blocked    → Gate 5 failed closed: report the blocker; never call the loop converged
+# action=coderabbit-review → the CodeRabbit CLI pass (../work-slice/references/coderabbit-pass.md): run `command`
+#                     (background, ≥30 min timeout on Claude Code), wait for statusFile, then
+#                     `coderabbit` → collect → validator → decide. Its fixes go back to the CLI
+#                     (apply-fix prints the next coderabbit-review), max 5 reviews. A CLI that
+#                     cannot review is skipped and disclosed by `coderabbit`, never a blocker.
 # action=converged|stalled|hard-stop → report the terminal loop result:
 node "$engine" report --slice pr-<n>
 ```
@@ -195,7 +197,7 @@ A PR that already had bot rounds before this skill ran is fine — babysit's per
 ## Boundaries
 
 - **Never merge, approve, mark ready, or close** — a draft stays a draft; state changes are the human's.
-- The review loop never touches existing review threads (reply/resolve) — thread work happens only inside Step 5's `/babysit-stack`, under that skill's rules and caps. Bot reviews happen on GitHub only; never run a review CLI.
+- The review loop never touches existing review threads (reply/resolve) — thread work happens only inside Step 5's `/babysit-stack`, under that skill's rules and caps. Bot reviews on the PR happen on GitHub; the only review CLI run is the command the engine emits as `coderabbit-review`.
 - **The CLI owns the loop.** Reviewer selection, suppression, the relevance gate's thresholds, gate injection, stall/cap stops, dispute adjudication flow, and the verdict all come from `<ENGINE>`'s JSON output — never re-derive them in prose, never hand-edit `.context/pr-<n>/ledger.json` or a findings file, and never skip a command because you "know" what it will say.
 - **One engine run per PR — including across re-invocations.** A finished run (`status` phase `done`) is never re-`init`ed into more rounds; a stalled verdict's leftovers go into the PR body's `## Notes`, never a comment. Persistence after the loop is babysit, not more review rounds.
 - **Every emitted task must complete with its resolved model and valid JSON.** Native workers and the shared CLI adapter use the same contract; incomplete coverage blocks advancement.
@@ -222,7 +224,8 @@ Inspired by kramme-cc-workflow (MIT) — https://github.com/Abildtoft/kramme-cc-
 
 - About to review or fix in the main session — stop: emitted tasks own that; you only run the CLI and the tasks it names.
 - About to re-`init` a run whose `status` phase is `done` — stop: one engine run per PR, ever; everything after is babysit.
-- About to reply to or resolve a review thread from this loop, or run a review CLI — stop: thread and bot work happens only inside Step 5's `/babysit-stack`, on GitHub.
+- About to reply to or resolve a review thread from this loop, or run a review CLI the engine did not emit — stop: thread and bot work happens only inside Step 5's `/babysit-stack`, on GitHub; the CodeRabbit CLI runs only as the engine's `coderabbit-review` command.
+- About to install the CodeRabbit CLI, log it in, wait out its rate limit, or call the loop blocked because it cannot review — stop: run `coderabbit`; it records the skip and the loop carries on.
 - About to push mid-loop — stop: every fix prompt carries the push ban; fix commits stay local and Step 4 pushes once, plain (never force).
 - About to check out a branch held by another worktree — stop and name the worktree.
 - About to hand-edit `.context/pr-<n>/ledger.json` / a findings file, or skip a CLI command you "know" the output of — stop: the CLI owns the loop.

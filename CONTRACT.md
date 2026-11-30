@@ -88,9 +88,10 @@ without `labels.agentReady`, it judges leanness itself and infers no claim label
 | `pr.commentReviewer` | `{login, command}` | both `''` → phase skipped | the **comment-summoned terminal reviewer**, run after `botReviewer` is satisfied — e.g. `{"login": "coderabbitai[bot]", "command": "@coderabbitai review"}`; babysit posts `command` as a PR comment, waits for a review by `login`, fixes, and re-summons that bot without returning to `botReviewer`, until satisfied (same cap) |
 | `pr.mediaBranch` | string | `'pr-media'` | orphan branch the suite commits PR evidence media to (`pr/<n>/…`), referenced from PR bodies by commit sha; created on first publish, never merged, carries no workflows |
 
-Bot reviews happen **on GitHub only**. There is no review-CLI lane in the review
-loop; a bot's findings reach the suite as PR review threads, which
-`magnus:babysit-stack` addresses with fresh fix agents.
+These bot reviews happen **on GitHub**: a bot's findings reach the suite as PR
+review threads, which `magnus:babysit-stack` addresses with fresh fix agents.
+The review loop runs the CodeRabbit CLI before the PR exists (`coderabbit`
+below); that pass is separate and draws on a different review allowance.
 
 ### `commit`
 
@@ -344,23 +345,24 @@ Areas: `frontend`, `backend`, `database`, `i18n`, `security`, `performance`.
 `performance` has no path triggers (it is force-added whenever `frontend`
 triggers); `security` is force-added whenever `backend` triggers.
 
-### `adversarial` — Gate 5, the different-provider review
+### `coderabbit` — the CodeRabbit CLI pass
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `adversarial.enabled` | boolean | `true` | run Gate 5 in every fix loop; the repo's standing consent to send the committed `HEAD` snapshot, diff and run contract to the other provider. `false` → the engine never sends anything |
-| `adversarial.provider` | `'claude' \| 'codex' \| ''` | `''` → the opposite of the host runtime | who reviews; must differ from the host |
-| `adversarial.model` | string | `''` → the engine `reviewer` role for that provider (Codex `gpt-6.2-sol` at high / Claude `opus` at medium) | review model |
-| `adversarial.maxCycles` | integer 1..5 | `3` | fix cycles Gate 5 may cause before the loop stalls |
+| `coderabbit.enabled` | boolean | `true` | run the CodeRabbit CLI on the committed branch after the roster rounds of every fix loop. `false` → the engine never emits the command |
+| `coderabbit.maxRounds` | integer 1..5 | `5` | CLI reviews per run; a review that still has an accepted finding at the cap ends the loop `stalled` |
+| `coderabbit.deep` | boolean | `true` | pass `--deep`: the review policy CodeRabbit applies to pull requests |
+| `coderabbit.useCredits` | boolean | `false` | pass `--use-credits`: allow paid reviews once the included allowance is spent. `false` → a spent allowance ends the pass (skipped, disclosed) |
 
-Gate 5 is trackbed's (formerly kramme-cc-workflow) `pr:review-convergence`
-Gate 5, run through the vendored `skills/adversarial-review` runner verbatim:
-locally the other provider's CLI on a read-only `HEAD` snapshot, in a Conductor
-cloud workspace a new session with the other provider in the current workspace.
-It runs after the roster rounds converge and again after every fix it causes;
-the loop converges only when it has attested the final tree. Review-only runs
-skip it unless `--adversarial` is passed. Orchestration:
-[`skills/work-slice/references/convergence.md`](skills/work-slice/references/convergence.md).
+After the roster rounds converge, the engine emits
+`coderabbit review --agent --committed --base-commit <merge-base>` (plus
+`-c <conventionsFile>` when that file exists). The CLI's findings go through
+the ordinary validator and fixer, and the CLI re-reviews every fix it causes,
+up to `maxRounds` reviews. The pass is best-effort: a CLI that is not
+installed, not signed in, rate-limited or failing is skipped and disclosed,
+never a blocker — in a cloud workspace without the CLI the pass simply reports
+`unavailable`. Review-only and `--inspect` runs never run it. Orchestration:
+[`skills/work-slice/references/coderabbit-pass.md`](skills/work-slice/references/coderabbit-pass.md).
 
 ### Exemplars
 
@@ -382,27 +384,28 @@ the JSON it prints.
 ```
 init → plan → (run pre-pass + reviewers) → collect → (run validator)
      → decide → [fix → apply-fix → plan …] → adjudicate?
-     → Gate 5: (run the adversarial runner) → adversarial → collect → (run validator)
-     → decide → [fix → apply-fix → plan … → Gate 5 again] → report
+     → CodeRabbit CLI pass: (run the review command) → coderabbit → collect → (run validator)
+     → decide → [fix → apply-fix → (run the review command) → coderabbit …] → report
 ```
 
-`init --host claude|codex` names the runtime the loop runs in; Gate 5 reviews
-with the other one (`adversarial.*` above). `decide`, `adjudicate` and
-`apply-adjudication` print `action: adversarial-review` instead of a converged
-verdict while Gate 5 owes the current `HEAD^{tree}`: the orchestrator runs the
-emitted `command` (background, ≥ 60 minutes on Claude Code), then
-`adversarial`, which checks provider identity, the reviewed `HEAD`/tree,
-coverage and a clean unchanged worktree, and turns critical/important findings
-into an ordinary validated round. A failed check is `action: blocked` with a
-`blocked — adversarial review (Gate 5): …` verdict — fail closed, never a
-same-provider substitute; `adversarial --retry` re-emits it once on a later
-invocation. A finding the validator rejects or demotes for any reason but
-"pre-existing" becomes `disputed` for the adjudicator. `report` returns the
-Gate 5 summary and `independentReview`, the PR body's Independent Review Record
-line.
+`decide`, `adjudicate` and `apply-adjudication` print
+`action: coderabbit-review` instead of a converged verdict while the CodeRabbit
+CLI pass (`coderabbit.*` above) owes a review of the current `HEAD^{tree}`: the
+orchestrator runs the emitted `command` (background, ≥ 30 minutes on Claude
+Code), then `coderabbit`, which reads the CLI's NDJSON output and turns every
+finding above `info` into an ordinary validated round. A fix made in that round
+goes back to the CLI — `apply-fix` prints the next `coderabbit-review` — until
+a review has nothing accepted or `coderabbit.maxRounds` reviews are spent
+(`stalled — … — CodeRabbit CLI round cap (N) reached`). A CLI that could not
+deliver a complete review is skipped: the loop ends on the verdict it already
+had, or, when a fix is still unreviewed, prints `action: review` for the
+roster's closing pass. `coderabbit --timed-out` records a killed command;
+`coderabbit --retry` re-emits the command after `HEAD` moved. `report` returns
+the `coderabbit` summary and `coderabbitReview`, the PR body's one-line record
+of the pass.
 
-`init` takes these loop-shaping options — `--host`, `--adversarial` /
-`--no-adversarial` (Gate 5, above), and: `--review-only` (one classified
+`init` takes these loop-shaping options — `--no-coderabbit` (skip the
+CodeRabbit CLI pass for this run), and: `--review-only` (one classified
 round, no fix pass — `decide` ends the run with a `clean` / `N blocking
 finding(s)` verdict; magnus:review-code), `--max-rounds <1..5>` (a
 user-supplied cap under the hard cap; magnus:iterate-pr), and

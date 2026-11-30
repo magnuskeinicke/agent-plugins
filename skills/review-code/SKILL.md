@@ -69,8 +69,7 @@ the local checkout does not contain the change.
 
 ```bash
 node "$engine" init --slice <run-id> --base <base-or-HEAD> --review-only \
-  [--inspect '<inspect cmd from Step 1>'] \       # omit for a plain branch-vs-base review
-  [--adversarial --host <claude|codex>]           # only when the user asked for a cross-provider review
+  [--inspect '<inspect cmd from Step 1>']         # omit for a plain branch-vs-base review
 node "$engine" plan --slice <run-id> --changed-files <csv> --added-files <csv> --deleted-files <csv> \
   --insertions <n> --user-facing <bool> [--declared-areas <csv>]
 # → the round's task manifest: prePass (gut-check), reviewers[]
@@ -78,16 +77,12 @@ node "$engine" collect --slice <run-id>
 # → validator task when findings survived; run it, then
 node "$engine" decide --slice <run-id> --verdicts <verdicts.json>
 # → action=report (or hard-stop on a gut-check block)
-# → with --adversarial: action=adversarial-review first — Gate 5, ../work-slice/references/convergence.md
-#   (run `command`, then `adversarial` → collect → validator → decide → report)
 node "$engine" report --slice <run-id>
 ```
 
 `--review-only` makes the run single-round: `decide` classifies and stops —
-no fix prompt is ever emitted. Gate 5 (the other provider's adversarial review
-of the committed branch) is off here unless the user asks for it; it needs a
-clean committed checkout, so it never runs on an uncommitted or `--inspect`
-target.
+no fix prompt is ever emitted. The CodeRabbit CLI pass belongs to the fix
+loops (`/work-slice`, `/work-issue`, `/iterate-pr`) and never runs here.
 
 **Running an emitted task.** Use the shared runtime contract: every task has
 resolved profiles for Claude and Codex, a schema and a persisted `taskFile`.
@@ -133,7 +128,7 @@ Then **stop** — findings are the deliverable. Do not fix anything unless the u
 - The roster in `agents/` is the lane source; the host's `reviewers.*` config is an additive focus overlay the CLI applies. Tune `docs/agents/repo-config.md`, never fork lanes inline.
 - The relevance validator classifies findings — it never adds its own; a dead validator means findings pass through unclassified (reported as blocking), never silently dropped.
 - The reuse audit runs without a provenance table here (ad-hoc code has none) — it hunts lib duplicates and consolidation candidates only.
-- No review CLI runs here (or anywhere in the suite) — bot reviews such as CodeRabbit happen on GitHub PRs only, via `/babysit-stack`.
+- No review CLI runs here — the CodeRabbit CLI pass follows the fix loops' roster rounds (`/work-slice`, `/work-issue`, `/iterate-pr`), and bot reviews on GitHub PRs belong to `/babysit-stack`.
 
 ---
 
@@ -153,7 +148,7 @@ Inspired by kramme-cc-workflow (MIT) — https://github.com/Abildtoft/kramme-cc-
 - About to call the round `clean` while a reviewer is dead — stop: re-run it once; still dead → degraded coverage, verdict NOT clean.
 - Gut-check returned a `"disposition": "block"` — stop the reviewers and run `collect` immediately; it hard-stops for the human.
 - About to hand-edit `.context/<run-id>/ledger.json` / a findings file, or re-derive the classification thresholds — stop: the CLI owns the round.
-- About to run a review CLI (CodeRabbit or similar) as a lane — stop: bot reviews live on GitHub PRs, not in this round.
+- About to run a review CLI (CodeRabbit or similar) as a lane — stop: the CodeRabbit CLI pass belongs to the fix loops, not to this round.
 
 ## Verification
 

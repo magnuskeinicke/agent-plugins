@@ -42,7 +42,9 @@ and cross-round state lives on disk, so re-running after any interruption is
 always safe and resumes where it stopped.
 
 Bot reviews happen **on GitHub only** — reviews are requested/summoned on the
-PR and read back from the PR. No review CLI is run anywhere in the suite.
+PR and read back from the PR. Babysit never runs a review CLI: the CodeRabbit
+CLI pass belongs to the review loop, before the PR exists
+(`../work-slice/references/coderabbit-pass.md`).
 
 ## Repo contract — resolve this first
 
