@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.25.0 — 2026-11-30
+
+### Changed
+
+- **Cloud workspaces start directly; there is no bootstrap session.** The cloud image ships the
+  plugin and a new workspace's first session loads it, so `/feature-goal`, `/solve-ready-tickets`,
+  a cloud `/work-issue` dispatch and `/wayfinder` now create the workspace with the workflow
+  invocation as its first message. That saves one session and about two minutes per workspace.
+- **The start message** is line 1 = the invocation, then a `## Dispatch state` block: ticket ids,
+  base, docs commit, the config snapshot (a command, or the snapshot inline when the dispatcher
+  changed it), runtimes and profiles, the dispatcher's plugin version.
+- **The worker runs an entry check as its first act** (`feature-goal/references/cloud-relay.md`):
+  base `0 0`, config snapshot and checkpoint, plugin version, the other runtime's plugin and
+  `gh-stack` when the work needs them, other plugins' gates, tracker read. GitHub, browser and
+  gate access are no longer probed up front; the step that needs one reports it.
+- **Other plugins' gates are switched off at workspace creation** through `env`, and the entry
+  check also writes the switch to the gitignored `.claude/settings.local.json` for later sessions.
+- **A denied tracker claim no longer blocks the start.** The worker queues it and carries on; the
+  workspace reserves the work until a caller flushes the queue.
+
+### Added
+
+- **Install fallback.** On an image without the plugin the first session replies `PLUGIN MISSING`;
+  the caller sends one install message and starts a fresh session. A worker that finds an older
+  plugin than the dispatcher's updates it and hands off to one fresh session.
+
 ## 0.24.0 — 2026-11-27
 
 ### Added

@@ -15,7 +15,7 @@ does not need an artificial child just to link its PR.
 
 Record the parent ID/URL, PRD ID/URL, generated descendant IDs/roles, claim owner,
 and PR → issue mapping in the existing workflow/pipeline checkpoint. Transfer
-these fields in cloud bootstrap and worker briefs. Tracker relationships and
+these fields in the cloud start message and worker briefs. Tracker relationships and
 live PRs are authoritative; a local inventory alone is not proof of ownership.
 
 When `/to-prd` or `/to-issues` creates a ticket, put a small `## Workflow ownership`
@@ -127,8 +127,9 @@ Partial failure is resumable tracker work, not a successful finish: keep the
 inventory and exact pending operations, retry only unapplied effects, and do not
 repeat implementation, reviews or captures whose evidence is still current.
 In cloud planning-write mode, queue assignment, label and status operations as
-well as the QA handoff under [cloud-relay.md](../../feature-goal/references/cloud-relay.md). An initial
-claim must be applied by the authorized caller before dispatch when the worker
-cannot write; a queued claim alone does not reserve the parent. Final writes
+well as the QA handoff under [cloud-relay.md](../../feature-goal/references/cloud-relay.md). A worker
+whose initial claim is denied queues it and carries on: the workspace (its name,
+or the dispatch marker) reserves the work until a caller flushes the queue, and a
+caller that can write flushes it at its next invocation. Final writes
 remain `tracker-pending`/QA-HANDOFF until flushed and read back. Never replay an
 old in-progress claim over an acknowledged technical-review/Done transition.

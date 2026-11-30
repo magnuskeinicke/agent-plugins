@@ -235,18 +235,22 @@ babysit session in the same workspace. No PR worker handles more than one PR. Th
 fresh subagent per slice and consults `routing.delegate` for slices reserved
 for another agent (no delegate → it works the slice itself and discloses that
 on the PR — the pipeline never waits on a human after the grill).
-The pipeline workspace bootstraps once: its first session installs this
-plugin for every selected runtime and `gh-stack` in the fresh sandbox, checks actual tools in fresh sessions, and transfers the immutable planning config (skills load only at session
-start), then the relay sessions run `/feature-goal <ISSUE>` and re-detect the
-stage. The host repo's shared Conductor settings are never touched, so the
+The pipeline workspace has no bootstrap session: the cloud image ships this
+plugin, so the workspace's first session is the first worker. Its start message
+is the workflow invocation plus a `## Dispatch state` block, and its entry check
+pins the immutable planning config, checks the plugin version, installs what
+another selected runtime or the stack needs (`gh-stack`), and turns other
+plugins' gates off. Every relay session runs `/feature-goal <ISSUE>` and
+re-detects the stage. An image without the plugin answers `PLUGIN MISSING`, and
+the caller falls back to one install message and a fresh session. The host repo's shared Conductor settings are never touched, so the
 plugin stays personal to the dispatching user.
 `solve-ready-tickets` dispatches by default; `dry-run` previews and optional
 `max N` caps new workspaces. It selects the repo's unclaimed `agent:ready` issues
 (or configured `labels.agentReady`), without implicit assignee or ready-for-dev
 filters, then triages them. It creates one workspace per eligible ticket, named `<ISSUE> <slug>`
 (the name is the ownership marker — there is no dispatch comment on a
-human-facing ticket), bootstrap session, then one session whose entire prompt is
-`/work-issue <ISSUE>`. It confirms each session started, reports the deep links and ends; a later run adopts the same supervisor state, recovering one silent crash per worker and flushing denied tracker writes.
+human-facing ticket), whose first session starts on `/work-issue <ISSUE>` with
+the dispatch config in its start message. It confirms each session started, reports the deep links and ends; a later run adopts the same supervisor state, recovering one silent crash per worker and flushing denied tracker writes.
 The trigger label never selects a runtime, even when routing uses the `agent:`
 prefix. `work-issue` owns the claim and the full development/review/QA loop.
 `work-issue` and `daily-ticket-manager` stay venue-neutral and run wherever the

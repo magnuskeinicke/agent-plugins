@@ -104,8 +104,8 @@ machine (run it again to resume) that chains:
    relay: each session works one slice, opens its stacked draft PR, **babysits it to GOAL MET**
    (CI, Copilot rounds, CodeRabbit rounds, threads — on GitHub), starts the next session and
    ends, so no agent's context ever holds more than one PR and every layer is cut on a
-   bot-reviewed, green predecessor (the workspace bootstraps this plugin + `gh-stack` once,
-   first). Walking up the stack in order: test-first
+   bot-reviewed, green predecessor (the cloud image ships this plugin; the first
+   session checks its version and `gh-stack` itself). Walking up the stack in order: test-first
    implementation inside the bounded engine-CLI review-fix loop — the magnus reviewer roster,
    then the CodeRabbit CLI pass: `coderabbit review --agent` reviews the committed branch before
    the PR exists and its accepted findings are fixed and re-reviewed, at most 5 reviews, skipped

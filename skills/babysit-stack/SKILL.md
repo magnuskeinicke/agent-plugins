@@ -20,7 +20,7 @@ argument-hint: "[PRD issue id | feature issue id | PR numbers…]"
 
 Runtime and model selection: read [the shared runtime contract](../work-slice/references/runtime.md) before launching workers or sessions. Use the registry role for `babysit-stack`; supporting skills inherit the caller’s resolved role.
 
-At entry, resolve bootstrap/checkpoint configuration under the shared runtime
+At entry, resolve dispatch/checkpoint configuration under the shared runtime
 contract **before** placeholders, tracker reads or stage detection. A pinned
 config takes precedence over the checked-out branch for every setting and is
 passed to all constituent skills; a missing named snapshot blocks the run.

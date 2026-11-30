@@ -8,7 +8,7 @@ argument-hint: "[issue id]"
 
 Runtime and model selection: read [the shared runtime contract](../work-slice/references/runtime.md) before launching workers or sessions. Use the registry role for `work-issue`; supporting skills inherit the caller’s resolved role.
 
-At entry, resolve bootstrap/checkpoint configuration under the shared runtime
+At entry, resolve dispatch/checkpoint configuration under the shared runtime
 contract **before** placeholders, tracker reads or stage detection. A pinned
 config takes precedence over the checked-out branch for every setting and is
 passed to all constituent skills; a missing named snapshot blocks the run.
@@ -70,7 +70,8 @@ Fetch the issue from `<TRACKER>`. Classify — none of these stops the run or as
 **Claim the ticket** per `issue-lifecycle.md`: preserve/resolve its assignee,
 record the run/workspace owner, set status **`<IN-PROGRESS>`**, and remove only
 `<AGENT-READY>` from its full label set. Read the claim back. A denied cloud
-claim must be applied by the caller before dispatch; queuing it is not a claim.
+claim is queued for the caller (`cloud-relay.md`) and the run carries on; the
+workspace reserves the ticket until the caller flushes it.
 
 **Acceptance criteria:** take the ticket's `- [ ]` checkboxes verbatim. If it has none, distill them from the description — user-facing wording, per `../work-slice/references/qa-handoff.md` — and keep them in the run contract; they surface on the ticket only inside the Step 7 `## QA handoff` comment, never as a separate `## Acceptance criteria` comment and never before the PR is done. Also collect "where to look" pointers and any Figma links from the body.
 
@@ -226,8 +227,11 @@ Before reporting done:
 - [ ] The ticket carries **exactly one** suite-authored comment — `## QA handoff` per `qa-handoff.md`, written **after** GOAL MET and the capture, never before: steps only for what a designer or PM can test in the product's screens (or the one-sentence *No QA needed* form), **every step walked by us as written at the current head** (`evidence/qa-walk.json`), cold-read as a designer, 1–3 **inline-embedded** artifacts, Not-working-yet line, PR link, under ~150 words, no dev material, no tracker attachments. Re-runs updated it by id rather than adding a second. Consolidation follow-ups filed as tickets with `<SKIP>`.
 - [ ] The run ended at GOAL MET (handoff and final tracker statuses verified), tracker-pending, or Blocked (concrete reason named, no premature handoff), never on pending CI / bot rounds; the report says `/work-issue <ISSUE>` resumes; done claimed only on a babysit GOAL MET verdict.
 
-When running under `/solve-ready-tickets`, read bootstrap's pinned config and
-tracker mode in `.context/<ISSUE>/pipeline-state.md` before preflight. Apply the
+When dispatched to the cloud (a `## Dispatch state` block under the invocation,
+from `/solve-ready-tickets` or any other caller), run the entry check in
+`../feature-goal/references/cloud-relay.md` first; it writes the pinned config
+and the tracker mode to `.context/<ISSUE>/pipeline-state.md`. On a resume, read
+them there before preflight. Apply the
 queue and terminal marker protocol in
 `../feature-goal/references/cloud-relay.md`: emit `complete` only after current
 PR verification, issue links, published QA handoff and final tracker statuses, `tracker-pending` when its exact
