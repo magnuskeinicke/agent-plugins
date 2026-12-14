@@ -44,6 +44,15 @@ not a thread and it is never appended to:
   slot — the one AI-to-AI message on a human ticket, because
   `/daily-ticket-manager` re-triages on it. If the ticket is later worked, the
   handoff replaces it.
+- **A studio build's question shares the slot.** A `/work-issue` run dispatched
+  by `/studio` that cannot proceed without a design or product answer writes
+  `## Needs your answer` there: at most three plain-language questions, each
+  with a suggested answer (`../../studio/references/owner-message.md`). The
+  handoff replaces it once the build is done.
+- **A studio brief is not a comment.** `/studio` writes the person's confirmed
+  brief into the ticket **description**, as its `## Brief` section
+  (`../../studio/references/brief.md`). It is the person's own content, so it
+  does not use this slot, and `/studio` posts no comment at all.
 
 ## When it is written — after the PR is done, never before
 

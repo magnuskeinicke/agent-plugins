@@ -29,7 +29,7 @@ export const SKILL_ROLES = {
   'to-issues': 'planner', 'improve-codebase-architecture': 'planner', 'review-code': 'reviewer',
   'gut-check': 'reviewer', 'split-pr': 'planner', 'init-repo': 'planner', 'wayfinder': 'planner',
   'gh-stack': 'inherit', 'conductor-workspace': 'inherit', 'verify-before-done': 'inherit',
-  'write-comments': 'inherit',
+  'write-comments': 'inherit', 'studio': 'inherit',
 };
 
 const CODEX_OWNED_ROLES = ['reviewer', 'verifier', 'babysitter', 'dispatcher'];

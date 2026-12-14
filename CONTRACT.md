@@ -199,6 +199,45 @@ during the Playwright verify rounds on UI slices. The contract:
   into the QA evidence and, once the capture stage runs, the PR body's
   `## Visual verification`, unfixed.
 
+### `studio` — the non-technical front door
+
+`magnus:studio` lets a designer or product person start a change without
+reading or writing anything technical: it agrees the change in plain language,
+sketches with a clickable preview, and then either makes a no-code change
+directly, writes a brief onto the ticket and dispatches a cloud
+`magnus:work-issue`, or drafts a chat message to the repo owner when only the
+owner can decide. Plain mode (`hooks/plain-mode.mjs`, Claude Code only) keeps
+every reply to a listed person free of technical output in *any* session.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `studio.plainUsers` | string[] | `[]` → nobody gets plain mode | GitHub logins (or git emails) whose sessions answer in plain language. Matched against `gh`'s recorded login, `git config github.user` / `user.email` and `$GITHUB_USER`. `MAGNUS_PLAIN=on\|off` in the environment wins in both directions |
+| `studio.escalation.slackTarget` | string | `''` → the message is printed to copy | chat user or channel id owner messages go to |
+| `studio.escalation.ownerName` | string | `''` → "the developer" | how the owner is named to the person and in the message |
+| `studio.ownerDecisionPaths` | string[] (globs) | `[]` → judged per change | where a change needs the owner's decision before anything is built |
+| `studio.storybookCommand` | string | `''` → the app preview only | starts the component preview for sketching; the app preview is the run script / `devServerCommand` |
+| `studio.designSkills` | string[] | `[]` → capture from the tooling's own output | host skills that hold the design-to-code conventions; the rulebook for what a design capture must contain |
+| `studio.translations.service` | string | `''` → wording changes are code changes | where translated wording lives (e.g. `crowdin`); set → changing the value of an existing translated text is made there directly, after the person confirmed the exact wording |
+| `studio.translations.skill` | string | `''` | the host's translation skill, whose rules such an edit follows |
+
+What the host should know:
+
+- **The brief lives in the ticket description**, as a `## Brief` section
+  (`skills/studio/references/brief.md`). `magnus:studio` posts no comment;
+  the ticket's one suite comment stays the build's.
+- **The owner gets a message, never a ticket**
+  (`skills/studio/references/owner-message.md`). In the conversation it is
+  *drafted* for the person to send. A cloud build dispatched by studio *sends*
+  it, from the account the workspace runs on, because nobody is there to press
+  send. A host that does not want that leaves `slackTarget` empty.
+- **Plain mode governs what the model writes, nothing else.** Permission
+  prompts, a failed local setup and a crashed session are outside it. The hook
+  does nothing in a repo without `plainUsers`, never fails a prompt, and makes
+  one network call at most (`gh api user`, at session start, only when no
+  login is recorded locally).
+- **Merging is still the host's gate.** Studio and its builds never merge,
+  approve or mark a PR ready; who may merge what is for the host's branch rules.
+
 ### `routing` — slice agent routing
 
 | Key | Type | Default | Meaning |

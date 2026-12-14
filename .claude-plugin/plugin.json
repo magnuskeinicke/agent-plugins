@@ -1,6 +1,6 @@
 {
   "name": "magnus",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "description": "Magnus's feature-development flow suite: PRD → issues → slice loop → review → stack babysitting, plus ticket triage and autonomous ticket solving.",
   "author": {
     "name": "Magnus Keinicke",
@@ -11,5 +11,29 @@
   "repository": "https://github.com/magnuskeinicke/agent-plugins",
   "license": "UNLICENSED",
   "keywords": ["workflow", "linear", "pull-requests", "code-review", "planning"],
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/plain-mode.mjs\" session-start",
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/plain-mode.mjs\" prompt",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
 }
