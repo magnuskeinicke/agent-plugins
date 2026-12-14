@@ -16,6 +16,8 @@ Scaffold a fresh repo's half with `/magnus:init-repo`.
 skills/<name>/SKILL.md      # one dir per skill (+ assets)
 scripts/, shared/, hooks/   # plugin-root files the vendored kramme review skills
                             # (github-review & co.) load; see agents/sources.yaml
+hooks/plain-mode.mjs        # Claude Code hook: plain language for the people a host
+                            # lists under studio.plainUsers (registered in plugin.json)
 agents/<id>.md              # reviewer roster — vendored from kramme-cc-workflow
                             # (MIT, see agents/sources.yaml); Claude subagent def
                             # = Codex `codex exec` child system prompt
@@ -165,6 +167,7 @@ Standalone entry points onto the same machinery:
 
 | Command | Use for |
 | --- | --- |
+| `/magnus:studio [issue \| design link \| prototype \| idea]` | the non-technical front door: a designer or PM agrees a change in plain language, sketches with a preview, and it ends as a direct no-code change, a brief + cloud `/work-issue`, or a drafted message to the repo owner |
 | `/magnus:work-issue <id>` | a lean ticket straight to a babysat draft PR — skips PRD/slicing, no human gates |
 | `/magnus:solve-ready-tickets` | dispatch every eligible `agent:ready` issue (or configured `labels.agentReady`) into its own cloud workspace running `/work-issue`; `dry-run` previews, `max N` caps new workspaces |
 | `/magnus:review-code` | one read-only reviewer round on any diff, PR, or working tree |
@@ -179,6 +182,13 @@ you invoke them. `/solve-ready-tickets` dispatches to Conductor cloud workspaces
 by default, then ends — as `/feature-goal` does after planning. Re-invoke (or
 schedule) either one to reconcile the workers; nothing runs on your machine
 while they work.
+
+**Non-engineers.** `/magnus:studio` is for people who should never see anything technical. A host
+lists them under `studio.plainUsers` and a hook then keeps every reply to them in plain language,
+in any session, with no setup on their side (`MAGNUS_PLAIN=on|off` overrides it). Studio never
+writes production code: the real build is a cloud `/work-issue`, and a decision that belongs to the
+repo owner reaches them as a chat message the person sends, never as a ticket. See the `studio`
+section of [`CONTRACT.md`](./CONTRACT.md).
 
 Under all of them sits the engine CLI (next section): skills run it from the host repo root, obey
 its JSON output, and resume from durable markers — `## Workflow State` checkpoints, the ledger in

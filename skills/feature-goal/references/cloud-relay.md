@@ -101,6 +101,10 @@ brief:
 - the dispatcher's installed plugin version, as the minimum the worker may run;
 - venue limits the caller already knows (for example: the app cannot run in
   this workspace);
+- for a ticket a non-engineer started through `/studio`: `Origin: studio`,
+  `Requester: <name>`, `Owner messages: <target>` and, for a follow-up pass,
+  `Amendment: <n>`. The workspace is then also created with
+  `MAGNUS_PLAIN=off` in `env`, because the build writes for developers;
 - as its last line: `If the command on line 1 was not recognised as a skill of
   this plugin, do nothing else: reply PLUGIN MISSING and stop.`
 

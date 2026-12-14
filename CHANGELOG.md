@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.26.0 — 2026-12-14
+
+### Added
+
+- **`/studio`, a front door for people who are not engineers.** A designer or product person
+  starts from an idea, an assigned ticket, an existing prototype or a design link, agrees the change
+  in plain language and can sketch it with a clickable preview. The run ends one of three ways: the
+  change needs no code and is made directly (the wording of an existing translated text, after the
+  exact wording is confirmed); a brief is written into the ticket description and one cloud
+  workspace builds it with `/work-issue`; or a message to the repo owner is drafted for the person
+  to send, with the context and a recommendation per decision. It never writes production code,
+  never asks the person a technical question and never creates a ticket for the owner.
+- **Plain mode.** A Claude Code hook (`hooks/plain-mode.mjs`, `SessionStart` and
+  `UserPromptSubmit`) keeps replies free of paths, code, commands and error text for the people a
+  host lists under `studio.plainUsers`. Nobody sets anything up: the hook compares the list with
+  the session's GitHub or git identity. `MAGNUS_PLAIN=on|off` overrides it. It governs what the
+  model writes, not permission prompts or a crashed session, and Codex sessions rely on the skill's
+  own voice instead.
+- **The `studio` config section** (`CONTRACT.md`): `plainUsers`, `escalation.slackTarget` and
+  `.ownerName`, `ownerDecisionPaths`, `storybookCommand`, `designSkills`,
+  `translations.service` and `.skill`. Every key is optional.
+
+### Changed
+
+- **`/work-issue` knows when a ticket came from studio** (`Origin: studio` in the dispatch state).
+  It then takes the description's `## Brief` as its contract, sends an owner decision to the
+  configured chat target instead of assuming it, puts a blocking design question to the requester
+  as `## Needs your answer` in the ticket's one comment slot, and runs `Amendment: <n>` as a second
+  lean pass on the same branch. Runs without that origin are unchanged.
+- **The one comment slot** on a human ticket has a third possible occupant, `## Needs your answer`,
+  which the QA handoff later replaces.
+
 ## 0.25.0 — 2026-11-30
 
 ### Changed

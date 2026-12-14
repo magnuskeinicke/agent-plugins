@@ -167,6 +167,15 @@ those writes without repeating current reviews, walks, captures or the handoff.
 
 Then report and stop.
 
+## Studio-dispatched runs
+
+Applies **only** when the start message's `## Dispatch state` carries `Origin: studio` — a non-engineer started this ticket through [`/studio`](../studio/SKILL.md) and is not a developer. Record the origin, the `Requester` and the `Owner messages` target in `.context/<ISSUE>/pipeline-state.md` at the entry check. Every other run behaves exactly as described above. Four things differ:
+
+- **The brief is the contract.** The description's `## Brief` section ([brief.md](../studio/references/brief.md)) supplies the acceptance criteria (`Done when`), the pictures and the design capture. Its sketch or prototype is a picture of the intent, never a starting point: build it the way sibling features are built, and let the reuse and convention reviewers hold that line.
+- **An owner decision is escalated, not assumed.** A decision under `studio.ownerDecisionPaths` that the brief does not settle, the discovery that the work is more than one pull request, and a Step 6 NOT MET verdict are sent to the owner per [owner-message.md](../studio/references/owner-message.md) — **sent**, with the session's chat tooling, to the `Owner messages` target — and the run ends `blocked` with that message as its reason. Without a target or chat tooling, the message text rides in the marker and a PR-body `## Notes` bullet. Never a ticket for the owner, never a reassignment, never a `<HITL>` label.
+- **A blocking design or product question goes to the requester**, as the ticket's one suite comment headed `## Needs your answer`: at most three questions in plain words, each with a suggested answer. End `blocked`. The eventual `## QA handoff` replaces that comment in the same slot. Everything smaller is still decided and recorded as a `## Notes` bullet.
+- **`Amendment: <n>` is a second lean pass on the same branch.** The run contract is entry `<n>` of the brief's `### Changes after the first build`; the engine run is keyed `<ISSUE>-a<n>` with `--base` at the head the last handoff was walked at (`evidence/qa-walk.json` → `sourceHead`), so the review loop covers exactly the amendment. Then Step 5 is skipped (the PR exists; rewrite `## Verification` in place), and Steps 6–7 run as usual and replace the handoff's content. An amendment on a merged PR is refused: `blocked`, "needs a new ticket".
+
 ## Boundaries
 
 - One ticket per run. Never batch; never pull adjacent work into the diff.

@@ -115,6 +115,25 @@ export const REPO_CONFIG_DEFAULTS = {
       opus: 'gpt-6.2-sol',
     },
   },
+  // The non-technical front door (skills/studio) and plain mode (hooks/plain-mode.mjs).
+  // Every value empty by default: no one gets plain mode, owner messages are
+  // printed rather than drafted, and nothing is owner-only or translation-only.
+  studio: {
+    // GitHub logins (or git emails) whose sessions answer in plain language.
+    plainUsers: [],
+    // Where a decision only the repo owner can make is sent, and how that
+    // person is named. slackTarget '' → the message is printed to copy.
+    escalation: { slackTarget: '', ownerName: '' },
+    // Globs where a change needs the owner's decision before anything is built.
+    ownerDecisionPaths: [],
+    // Starts the component preview; the app preview is devServerCommand.
+    storybookCommand: '',
+    // Host skills that hold the design-to-code conventions.
+    designSkills: [],
+    // service: where translation wording lives (e.g. 'crowdin'); '' → wording
+    // changes are always code changes. skill: the host's translation skill.
+    translations: { service: '', skill: '' },
+  },
   // area → path patterns (regex sources; object form `{re, flags}` carries
   // flags). Language-generic on purpose — a host repo replaces these wholesale.
   areaPaths: {
