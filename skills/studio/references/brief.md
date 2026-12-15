@@ -1,8 +1,8 @@
 # The studio brief
 
-The brief is what a non-engineer and `/studio` agreed on, written so a cloud
-`/work-issue` run can build it without the conversation, the sketch or the
-design tooling the person had.
+The brief is what a non-engineer and `/studio` agreed on, written so the
+`/work-issue` session that builds it needs neither the conversation nor the
+sketch.
 
 ## Where it lives
 
@@ -60,7 +60,7 @@ Rules:
 - **`Done when` lines are the acceptance criteria.** 2–6 of them, each something
   a designer or PM can check in the product. Nothing a person cannot see.
 - **Pictures are inline**, uploaded to the tracker and embedded by asset URL.
-  Never a tracker attachment, never a link to a file on someone's machine.
+  Never a tracker attachment, never a path to a file in the workspace.
 - **The build notes are complete or say what is missing.** A design capture
   that silently skips a variant produces a component that silently lacks it.
 - **No implementation instructions.** Which files, which libraries and how to
