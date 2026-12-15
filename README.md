@@ -167,7 +167,7 @@ Standalone entry points onto the same machinery:
 
 | Command | Use for |
 | --- | --- |
-| `/magnus:studio [issue \| design link \| prototype \| idea]` | the non-technical front door: a designer or PM agrees a change in plain language, sketches with a preview, and it ends as a direct no-code change, a brief + cloud `/work-issue`, or a drafted message to the repo owner |
+| `/magnus:studio [issue \| design link \| prototype \| idea]` | the non-technical front door: a designer or PM agrees a change in plain language, sketches with a preview, and it ends as a direct no-code change, a brief + a `/work-issue` session in the same cloud workspace, or a drafted message to the repo owner |
 | `/magnus:work-issue <id>` | a lean ticket straight to a babysat draft PR — skips PRD/slicing, no human gates |
 | `/magnus:solve-ready-tickets` | dispatch every eligible `agent:ready` issue (or configured `labels.agentReady`) into its own cloud workspace running `/work-issue`; `dry-run` previews, `max N` caps new workspaces |
 | `/magnus:review-code` | one read-only reviewer round on any diff, PR, or working tree |
@@ -185,8 +185,9 @@ while they work.
 
 **Non-engineers.** `/magnus:studio` is for people who should never see anything technical. A host
 lists them under `studio.plainUsers` and a hook then keeps every reply to them in plain language,
-in any session, with no setup on their side (`MAGNUS_PLAIN=on|off` overrides it). Studio never
-writes production code: the real build is a cloud `/work-issue`, and a decision that belongs to the
+in any session, with no setup on their side (`MAGNUS_PLAIN=on|off` overrides it). Studio runs
+in a Conductor cloud workspace only and never writes production code: the real build is a
+`/work-issue` session it starts in that same workspace, and a decision that belongs to the
 repo owner reaches them as a chat message the person sends, never as a ticket. See the `studio`
 section of [`CONTRACT.md`](./CONTRACT.md).
 

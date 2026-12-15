@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.27.0 — 2026-12-15
+
+### Changed
+
+- **`/studio` runs in a Conductor cloud workspace only, and builds in it.** The conversation no
+  longer happens in one place and the build in another: after the person confirms the brief,
+  studio stops its previews, saves the sketch as a patch under `.context/`, restores the working
+  tree, fast-forwards the branch to the base and starts `/work-issue` as a second session in the
+  same workspace. No workspace is created for the build. Outside a cloud workspace studio says
+  where to start it and stops. A workspace whose branch already carries commits cannot host a
+  build; the person continues in a new one, from the brief on the ticket.
+- **Plain mode stays on in a studio build.** The build shares the workspace with the person, so
+  `MAGNUS_PLAIN=off` is no longer set for it. Plain mode shapes only what a session says in the
+  chat; commits, pull requests and tracker text are unchanged.
+
 ## 0.26.0 — 2026-12-14
 
 ### Added

@@ -204,8 +204,8 @@ during the Playwright verify rounds on UI slices. The contract:
 `magnus:studio` lets a designer or product person start a change without
 reading or writing anything technical: it agrees the change in plain language,
 sketches with a clickable preview, and then either makes a no-code change
-directly, writes a brief onto the ticket and dispatches a cloud
-`magnus:work-issue`, or drafts a chat message to the repo owner when only the
+directly, writes a brief onto the ticket and starts `magnus:work-issue` as a
+second session in the same workspace, or drafts a chat message to the repo owner when only the
 owner can decide. Plain mode (`hooks/plain-mode.mjs`, Claude Code only) keeps
 every reply to a listed person free of technical output in *any* session.
 
@@ -222,14 +222,23 @@ every reply to a listed person free of technical output in *any* session.
 
 What the host should know:
 
+- **Studio runs in a Conductor cloud workspace, and nowhere else.** One
+  workspace per ticket: the conversation first, then the build as a second
+  session in it. Studio never commits; it clears its sketch and fast-forwards
+  the branch to the base before the build starts. The cloud image must ship
+  this plugin and the person's tracker, design, translation and chat tooling.
 - **The brief lives in the ticket description**, as a `## Brief` section
   (`skills/studio/references/brief.md`). `magnus:studio` posts no comment;
   the ticket's one suite comment stays the build's.
 - **The owner gets a message, never a ticket**
   (`skills/studio/references/owner-message.md`). In the conversation it is
-  *drafted* for the person to send. A cloud build dispatched by studio *sends*
-  it, from the account the workspace runs on, because nobody is there to press
-  send. A host that does not want that leaves `slackTarget` empty.
+  *drafted* for the person to send. The build session studio starts *sends*
+  it, from the account the workspace runs on, because nobody is following that
+  session to press send. A host that does not want that leaves `slackTarget` empty.
+- **Plain mode follows the person, not the skill.** It is on in every Claude
+  Code session of a listed person in this repo, including the build session
+  studio starts, with nothing for them to switch on. There it shapes the chat
+  only: commits, pull requests and tracker text stay developer-facing.
 - **Plain mode governs what the model writes, nothing else.** Permission
   prompts, a failed local setup and a crashed session are outside it. The hook
   does nothing in a repo without `plainUsers`, never fails a prompt, and makes

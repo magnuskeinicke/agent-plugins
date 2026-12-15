@@ -1,6 +1,6 @@
 # The owner message
 
-When a studio run — or the cloud build it dispatched — meets a decision that
+When a studio run — or the build session it started — meets a decision that
 only the repo owner can make, the owner gets a **chat message**. Not a ticket,
 not a reassignment, not a label, and never a question to the non-engineer who
 started the work.
@@ -10,7 +10,7 @@ started the work.
 | Where it arises | What happens |
 | --- | --- |
 | The interactive `/studio` conversation | The message is **drafted** to `studio.escalation.slackTarget` with the session's chat tooling and the person presses send. No target or no draft tooling → printed in a copyable block. Studio never sends it itself: the person is there and it goes out under their name. |
-| A cloud `/work-issue` run whose dispatch state says `Origin: studio` | Nobody is at the keyboard, and a draft would sit unseen, so the session **sends** it to the `Owner messages:` target from the dispatch state. No target or no chat tooling → the message text goes into the `blocked` marker's reason and the PR body's `## Notes`; the next `/studio <ISSUE>` drafts it for the person. |
+| The build session (`/work-issue` with `Origin: studio` in its dispatch state) | Nobody is following that session, and a draft would sit unseen, so the session **sends** it to the `Owner messages:` target from the dispatch state. No target or no chat tooling → the message text goes into the `blocked` marker's reason and the PR body's `## Notes`; the next `/studio <ISSUE>` drafts it for the person. |
 
 Runs without `Origin: studio` are unaffected: an owner's own `/work-issue`
 keeps deciding and recording, exactly as before.
@@ -25,7 +25,7 @@ keeps deciding and recording, exactly as before.
   thread, stuck CI, an exhausted fix cap).
 
 Design and product questions are **not** owner decisions. Studio asks the
-person directly; a cloud build that cannot proceed without one writes
+person directly; a build session that cannot proceed without one writes
 `## Needs your answer` (below).
 
 ## Shape
@@ -64,7 +64,7 @@ the person, and stop. Never chase the owner and never guess the answer.
 
 ## `## Needs your answer` — the build's question to the person
 
-A studio-dispatched build that cannot proceed without a design or product
+A studio-started build that cannot proceed without a design or product
 answer uses the ticket's **one** suite comment slot
 ([qa-handoff.md](../../work-slice/references/qa-handoff.md)) for a note headed
 `## Needs your answer`: at most three questions in plain words, each with a

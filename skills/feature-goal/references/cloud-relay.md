@@ -103,8 +103,10 @@ brief:
   this workspace);
 - for a ticket a non-engineer started through `/studio`: `Origin: studio`,
   `Requester: <name>`, `Owner messages: <target>` and, for a follow-up pass,
-  `Amendment: <n>`. The workspace is then also created with
-  `MAGNUS_PLAIN=off` in `env`, because the build writes for developers;
+  `Amendment: <n>`. Such a build is never a new workspace: `/studio` clears
+  its own cloud workspace, fast-forwards it to the base and adds the build as
+  a session there. No `MAGNUS_PLAIN` is set, so plain mode stays on for what
+  the build says in that shared workspace;
 - as its last line: `If the command on line 1 was not recognised as a skill of
   this plugin, do nothing else: reply PLUGIN MISSING and stop.`
 
