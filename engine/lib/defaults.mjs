@@ -106,7 +106,7 @@ export const REPO_CONFIG_DEFAULTS = {
     delegate: {},
     dispatch: 'cloud',
     cloudModels: {
-      claude: { model: 'opus-5-5-1m', effort: 'high' },
+      claude: { model: 'opus-5-6-1m', effort: 'high' },
       codex: { model: 'gpt-6.2-sol', effort: 'high' },
     },
     // Translate the existing Claude roster pins for Codex workers.

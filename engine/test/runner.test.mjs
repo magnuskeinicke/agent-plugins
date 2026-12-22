@@ -41,7 +41,7 @@ test('legacy aliases and role overrides remain effective for both runtimes', () 
   assert.equal(taskModels(cfg, 'explorer').codex.model, 'gpt-5.5');
   assert.equal(taskModels(cfg, 'fixer').codex.model, 'gpt-6-astra');
   assert.equal(taskModels(cfg, 'fixer').claude.effort, 'high');
-  assert.equal(resolveModel(cfg, { role: 'fixer', runtime: 'claude', cloud: true }).model, 'opus-5-5-1m');
+  assert.equal(resolveModel(cfg, { role: 'fixer', runtime: 'claude', cloud: true }).model, 'opus-5-6-1m');
 });
 
 test('Claude reviewers run Opus at medium; the Codex reviewer keeps high', () => {
@@ -63,7 +63,7 @@ test('babysitting and dispatch select Sol independently of legacy aliases', () =
     assert.equal(babysitter.access, 'workspace-write');
     assert.equal(resolveModel(cfg, { role: SKILL_ROLES['solve-ready-tickets'], runtime: 'codex', cloud }).model, 'gpt-6.2-sol');
     const claude = resolveModel(cfg, { role, runtime: 'claude', cloud });
-    assert.equal(claude.model, cloud ? 'opus-5-5-1m' : 'opus');
+    assert.equal(claude.model, cloud ? 'opus-5-6-1m' : 'opus');
     assert.equal(claude.effort, 'high');
   }
 });

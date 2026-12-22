@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.27.1 — 2026-12-22
+
+### Changed
+
+- **Claude workers and reviewers run on Opus 5.6, and Sonnet pins on Sonnet 5.6.** The cloud IDs in
+  `engine/lib/models.mjs` and `routing.cloudModels.claude` are now `opus-5-6-1m` and
+  `sonnet-5-6-1m` instead of the 5.5 ones. Efforts are unchanged: reviewers `medium`, all other
+  roles `high`. Codex models are unchanged.
+- Agent files and local role profiles keep the `opus` alias, which Claude Code resolves to Opus 5.6
+  from version 2.1.354. **Update Claude Code to at least 2.1.354**; older versions still run
+  Opus 5.5 and Sonnet 5.5 for the same aliases, including for native subagents in a cloud workspace.
+
 ## 0.27.0 — 2026-12-15
 
 ### Changed

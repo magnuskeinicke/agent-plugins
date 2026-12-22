@@ -260,7 +260,7 @@ Conductor. A handoff is emitted only after the successor was created and its
 identity recorded in the pipeline checkpoint:
 
 ```text
-<!-- magnus:relay {"sessionId":"<current>","state":"handoff","nextSessionId":"<next>","runtime":"claude","model":"opus-5-5-1m","effort":"high"} -->
+<!-- magnus:relay {"sessionId":"<current>","state":"handoff","nextSessionId":"<next>","runtime":"claude","model":"opus-5-6-1m","effort":"high"} -->
 <!-- magnus:relay {"sessionId":"<current>","state":"complete"} -->
 <!-- magnus:relay {"sessionId":"<current>","state":"blocked","reason":"<concrete blocker>"} -->
 <!-- magnus:relay {"sessionId":"<current>","state":"tracker-pending","reason":"QA handoff awaits caller publication"} -->
