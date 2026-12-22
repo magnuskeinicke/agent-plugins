@@ -56,6 +56,10 @@ inherit the caller's resolved role.
 | `reviewer` | opus | gpt-6.2-sol | Claude medium, Codex high |
 | all other roles | opus | gpt-6.2-sol | high |
 
+Locally, `opus` and `sonnet` are Claude Code aliases: they mean Opus 5.6 and
+Sonnet 5.6 from Claude Code 2.1.354, and the 5.5 models on older versions.
+Cloud sessions use the explicit IDs `opus-5-6-1m` and `sonnet-5-6-1m`.
+
 Fable is never a worker model: it is reserved for interactive grilling and
 wayfinder sessions the user starts.
 

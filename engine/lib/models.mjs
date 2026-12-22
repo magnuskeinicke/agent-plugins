@@ -61,7 +61,7 @@ export function resolveModel(cfg, { role, runtime, modelAlias, effort, cloud = f
   Object.assign(result, override);
   if (cloud) {
     result.model = override.cloudModel || (runtime === 'claude'
-      ? ({ opus: 'opus-5-5-1m', sonnet: 'sonnet-5-5-1m' }[result.model] || result.model)
+      ? ({ opus: 'opus-5-6-1m', sonnet: 'sonnet-5-6-1m' }[result.model] || result.model)
       : result.model);
     if (['planner', 'implementer', 'fixer'].includes(role) && !Object.keys(override).length) {
       Object.assign(result, cfg.routing?.cloudModels?.[runtime] || {});
