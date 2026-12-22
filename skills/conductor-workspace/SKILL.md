@@ -48,7 +48,8 @@ planning (grill → PRD → slices) in your session — local, or a cloud worksp
 the grilling session was handed off to — and then runs the stack as a
 **relay of fresh sessions in one pipeline workspace** (opt-in `local` keeps
 it in your worktree — `feature-goal/references/local-loop.md`): the workspace
-is created via the Conductor MCP (`create_workspace` with `branch` =
+is created via the Conductor MCP (`create_workspace` with `branch` = the
+pushed planning branch when it carries ADR or `CONTEXT.md` changes, else
 `<BASE>` — omitted, Conductor cuts from the remote's default branch, not the
 project's base-branch setting — and the workflow invocation as
 its first message: the image ships the plugin, so there is no bootstrap

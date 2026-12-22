@@ -226,7 +226,7 @@ glossary is additive; reconcile a term both sides defined with the driver's
 wording from the resolution comments); an ADR number collision renumbers this
 session's ADR to the next free number. Read the remote head back and cite it in the resolution's
 **Evidence**. Never open a PR from it; `/feature-goal` merges it into its
-planning branch.
+planning branch, which reaches `<BASE>` with the feature's first PR.
 
 ## GitHub Issues fallback
 

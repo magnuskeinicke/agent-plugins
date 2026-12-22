@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.28.0 — 2026-12-22
+
+### Changed
+
+- **`/feature-goal` builds on the planning branch when it carries changes.** ADRs, `CONTEXT.md` and
+  `repo-config.md` changes made while grilling used to stay on a pushed docs branch that no stack
+  branch contained, so they were missing from the cloud sessions' working trees and never reached
+  the base. The planning branch is now rebased onto the current base before it is pushed, the
+  pipeline workspace is created from it, and the first stack branch starts from it (rebased again if
+  the base has moved). The docs ship with the first PR, which still targets the base. A planning
+  branch with nothing beyond the base is not pushed, and the pipeline starts from the base as
+  before. Local mode does the same.
+- The grill starts by rebasing its branch onto the current base, so new ADRs are numbered after the
+  ones already there.
+- The worker's entry check compares the workspace with the docs commit when there is one.
+- Stacks already running keep their branches: their sessions still read the docs at the pinned commit.
+
 ## 0.27.1 — 2026-12-22
 
 ### Changed

@@ -270,7 +270,9 @@ to resume work.
 `routing.dispatch` decides the venue, not the agent: by default (`cloud`)
 `magnus:feature-goal` moves implementation to the pipeline workspace after planning and the caller then stops —
 **one** Conductor cloud pipeline workspace for the stack (Conductor MCP
-`create_workspace`, or the workspace the grilling session was handed off to),
+`create_workspace`, or the workspace the grilling session was handed off to), cut
+from the pushed planning branch when it carries changes (rebased onto the base
+first, so its ADRs and `CONTEXT.md` ship with the first PR), else from the base,
 then a **relay of fresh sessions**: each session works exactly one slice to a
 stacked draft PR (`gh stack` branch on the predecessor, PR by the repo's PR
 skill, `gh stack link` by number — one linear GitHub stack in stack order),
