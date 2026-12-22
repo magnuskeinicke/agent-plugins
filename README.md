@@ -102,7 +102,8 @@ machine (run it again to resume) that chains:
    human's ticket stays clean — PM, designers and QA read it)
 3. `/to-issues` — slice the PRD into stacked, agent-ready sub-issues of the PRD ticket
 4. `/work-slice` per slice — **in the cloud by default** (`routing.dispatch: cloud`): one
-   Conductor cloud **pipeline workspace** for the stack and a **fresh session per PR** — a
+   Conductor cloud **pipeline workspace** for the stack (cut from your planning branch when it
+   carries ADR or `CONTEXT.md` changes, so they ship with the first PR) and a **fresh session per PR** — a
    relay: each session works one slice, opens its stacked draft PR, **babysits it to GOAL MET**
    (CI, Copilot rounds, CodeRabbit rounds, threads — on GitHub), starts the next session and
    ends, so no agent's context ever holds more than one PR and every layer is cut on a

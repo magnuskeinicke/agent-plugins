@@ -24,8 +24,10 @@ human).
   rather than on the tickets. Then the PRD ticket's
   description (`<PRD-ISSUE>`, the `PRD:` sub-issue of the feature ticket —
   its `## Implementation deltas` comments amend it). Parent/PRD claim fields follow [the shared issue lifecycle](../../work-slice/references/issue-lifecycle.md);
-  never post progress comments on the feature ticket. Use the pinned `.context/<ISSUE>/planning/repo-config.md` for every engine init, model resolution, `commit-rule` and `commit-check` — its `commit` key is the commit-subject rule for every commit this session makes. Planning docs are at the full docs OID in that checkpoint; read them with `git show <docs-oid>:CONTEXT.md`, never
-  merge that branch into a stack branch.
+  never post progress comments on the feature ticket. Use the pinned `.context/<ISSUE>/planning/repo-config.md` for every engine init, model resolution, `commit-rule` and `commit-check` — its `commit` key is the commit-subject rule for every commit this session makes. The planning docs (`CONTEXT.md`, `docs/adr/**`) are in the
+  working tree of every stack branch, because the first one starts from the docs
+  branch (§2). Only in a stack whose first PR was opened without them, read them
+  with `git show <docs-oid>:<path>` and leave the branches as they are.
 
 ## 1. Claim exactly one slice
 
@@ -72,8 +74,23 @@ Branch name `<project-slug>/<NN>-<issue-id>` (kebab-cased project name,
 zero-padded stack index, slice id). Load the `gh-stack` skill first; every
 command non-interactive (explicit branch args, `--json`).
 
-- **First slice of the stack** (skeleton, or the first slice after a merged
-  predecessor): `git fetch origin && git checkout -B <BASE> origin/<BASE>`,
+- **Slice 01, and the checkpoint names a docs branch**: start from the
+  docs commit, up to date with `<BASE>`, then let `gh stack` adopt the branch:
+
+  ```bash
+  git fetch origin && git checkout -B <BASE> origin/<BASE>
+  git checkout -b <stack-name> <docs-oid>
+  git rebase origin/<BASE>                    # no-op when the base has not moved
+  gh stack init --base <BASE> <stack-name>    # adopts the existing branch
+  ```
+
+  Resolve a rebase conflict as SKILL.md's "Persist planning docs" step 2 does.
+  The planning commits are part of this PR: say so in the slice's contract file,
+  so reviewers do not read them as unrelated changes, and name the ADRs and
+  `CONTEXT.md` changes in the PR summary.
+- **Slice 01 without a docs branch, or the first slice after a merged
+  predecessor** (the docs reached `<BASE>` with the first PR):
+  `git fetch origin && git checkout -B <BASE> origin/<BASE>`,
   then `gh stack init --base <BASE> <stack-name>` — creates the branch off
   `<BASE>`, checks it out, starts local tracking.
 - **Every later slice**: check out the predecessor's stack branch —
@@ -81,8 +98,10 @@ command non-interactive (explicit branch args, `--json`).
   workspace; if it doesn't, `gh stack checkout <predecessor PR number>` pulls
   the stack down from GitHub) — then `gh stack add <stack-name>` — creates the
   branch on top of the predecessor and checks it out.
-- Verify: `git log --oneline -1` is the predecessor's tip (or `origin/<BASE>`
-  for the first slice); `gh stack view --json` lists the chain bottom → top
+- Verify: `git log --oneline -1` is the predecessor's tip. For the first slice,
+  `git log --oneline origin/<BASE>..HEAD` lists exactly the planning commits (or
+  nothing without a docs branch) and `git rev-list --count HEAD..origin/<BASE>`
+  prints `0`. `gh stack view --json` lists the chain bottom → top
   with this branch on top.
 
 Checkpoint `BRANCH_READY` (full OIDs). Never rename, reset or force-push a

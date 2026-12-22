@@ -36,11 +36,14 @@ Resume stage detection from the checkpoint. At BABYSIT, run /babysit-stack <PRD-
 If the recorded Relay session is this session, its working status is your own. Continue the work; do not report yourself as an external worker and stop.
 ```
 
-For a feature pipeline, commit and push planning documents first. Record the
-docs branch and its full commit OID, then pin its config:
+For a feature pipeline, first commit the planning documents, bring their branch
+up to date with `<BASE>` and push it (SKILL.md, "Persist planning docs"). Record
+the docs branch and its full commit OID, then pin its config. With no docs
+branch (the planning branch carries nothing beyond `<BASE>`), use the OID of
+`origin/<BASE>`:
 
 ```bash
-node "$engine" snapshot --ref <docs-commit-oid> \
+node "$engine" snapshot --ref <docs-or-base-commit-oid> \
   --output .context/<ISSUE>/planning/repo-config.md
 ```
 
@@ -55,23 +58,30 @@ The snapshot also pins `integrationBranch` to the resolved `<BASE>` (config
 key, else the local Conductor repo's `$CONDUCTOR_DEFAULT_BRANCH`, else
 `origin/HEAD`) — a cloud sandbox has no `$CONDUCTOR_DEFAULT_BRANCH`, so its
 sessions must read the base from the snapshot. The command prints it as `base`.
-Pass that `base` as `branch` on **every** workspace creation (MCP
+**Every** workspace creation passes a **start branch** as `branch` (MCP
 `create_workspace`, CLI `conductor workspace create --branch`): omitted,
 Conductor cuts the workspace from the remote's default branch and ignores the
-project's cloud base-branch setting. A `null` base is a blocker — set
+project's cloud base-branch setting. The start branch is:
+
+- the **docs branch**, for a feature pipeline that has one, so the ADRs and
+  `CONTEXT.md` changes made while planning are in the workspace;
+- otherwise that `base`: a feature pipeline without a docs branch, and every
+  standalone ticket.
+
+The docs branch is only where the work starts. `integrationBranch` stays the
+real base, and PRs target it. A `null` base is a blocker — set
 `integrationBranch` rather than let Conductor pick.
 
 For standalone ticket dispatch, snapshot the caller's resolved config without
 `--ref`. An explicit ref or config that cannot be read is a blocker, never a
-reason to use defaults. Planning documents are read at that OID, not at a moving
-branch tip. Pass the snapshot with `--config` to engine initialization and model
-resolution, including on branches cut from `<BASE>`. The engine persists the
+reason to use defaults. Pass the snapshot with `--config` to engine initialization and model
+resolution on every branch. The engine persists the
 resolved config in its ledger.
 
 Create the workspace with **one** call (MCP `create_workspace`, CLI
 `conductor workspace create`):
 
-- `branch` = the snapshot's `base`, as above.
+- `branch` = the start branch, as above.
 - explicit agent, `model` and `effort` from the resolved profile.
 - `env` = the off switch of every known interactive gate (entry check, step 5),
   so the first session starts with it already set.
@@ -91,8 +101,8 @@ brief:
 
 - the feature/PRD or ticket IDs and URLs, the claim owner, the generated ticket
   inventory and the PR → issue mapping;
-- the base branch, and the docs branch with its full commit OID where
-  applicable;
+- the base branch, and for a feature pipeline the docs branch with its full
+  commit OID, or `Docs branch: none`;
 - the config: either the exact `snapshot --ref <oid>` command for the worker to
   run, or, when the dispatcher changed the config (the fan-out's dispatch
   config), the complete snapshot in a fenced block for the worker to write
@@ -122,16 +132,18 @@ before stage detection, the claim or any tracker write. It is a minute of work
 inside the work session, never a session of its own. A session that finds the
 checkpoint skips the check and reads the checkpoint.
 
-1. **Base.** `git fetch -q origin <base>`, then
-   `git rev-list --left-right --count origin/<base>...HEAD` must print `0	0`.
-   Anything else means the workspace was created without its base branch:
-   blocked. Never repair it with a reset.
+1. **Start point.** `git fetch -q origin <base>`. With a docs branch in the
+   dispatch state, `git rev-parse HEAD` must print the supplied docs OID.
+   Without one, `git rev-list --left-right --count origin/<base>...HEAD` must
+   print `0	0`. Anything else means the workspace was created from the wrong
+   branch: blocked. Never repair it with a reset. A base that has moved on
+   since the docs were pushed is fine: the first stack branch is rebased onto it
+   when it is cut (`pr-session.md` §2).
 2. **Config and checkpoint.** Write the snapshot (run the given command, or
    write the inline copy verbatim) to
    `.context/<ISSUE>/planning/repo-config.md`. It must contain a `commit` key
    and the expected base; one without the key is stale (pre-0.12), so
-   re-snapshot before any work. Verify the docs commit resolves at the supplied
-   OID. Then write `.context/<ISSUE>/pipeline-state.md` from the dispatch state,
+   re-snapshot before any work. Then write `.context/<ISSUE>/pipeline-state.md` from the dispatch state,
    adding the workspace ID and deep link, the config path and the tracker mode.
 3. **Plugin version.** Read the running version from the loaded skill's own
    path. Older than the dispatcher's: run `claude plugin marketplace update

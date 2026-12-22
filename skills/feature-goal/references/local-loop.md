@@ -49,10 +49,11 @@ work-slice verbatim.
    first slice the worktree must carry nothing ahead of `<BASE>` beyond the
    planning-doc commits (`git diff <BASE>...HEAD --name-only` empty or only
    `CONTEXT.md` / `docs/adr/**` / `docs/agents/**`, else STOP — a safety stop,
-   not a gate); those commits stay on the pushed docs branch, never on a stack
-   branch.
-   - **First slice** (skeleton, or first after a merged predecessor):
-     `git fetch origin && git checkout -B <BASE> origin/<BASE>`, then
+   not a gate); those commits are the start of the first stack branch and ship
+   with its PR.
+   - **First slice** (skeleton, or first after a merged predecessor): §2's
+     matching case. For slice 01 with a docs branch, the stack branch starts from the docs
+     commit, is rebased onto `origin/<BASE>` and is then adopted with
      `gh stack init --base <BASE> <stack-name>`.
    - **Each later slice**: `gh stack checkout <predecessor-branch>` (clean
      tree), then `gh stack add <stack-name>`.
@@ -102,7 +103,7 @@ work-slice verbatim.
    whose PR reads GOAL MET. After the last slice, fall through to BABYSIT.
 
 With no `pr.stackTool` configured, `git checkout -b` replaces the `gh stack`
-commands, each PR simply targets `<BASE>` and nothing is linked.
+commands (the first slice still starts from the docs commit), each PR simply targets `<BASE>` and nothing is linked.
 
 ## BABYSIT in local mode
 

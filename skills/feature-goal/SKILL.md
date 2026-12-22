@@ -157,7 +157,7 @@ wrote:
 - Generated tickets: <IDs + roles, reconciled with the full tracker tree>
 - PR issue mapping: <PR → parent / PRD / slice IDs and URLs>
 - Tracker lifecycle: <claims verified | finalization pending operations | finalized>
-- Docs branch: <pushed planning-docs branch>
+- Docs branch: (none | <pushed planning branch> @ <full commit OID>)
 - Dispatcher session: <session id that last dispatched or reconciled>
 - Pipeline workspace: (none | <workspace deep link> / <workspace id>)
 - Tracker writes: (sandbox | planning — <reason, e.g. GitHub App token: 403 on issue writes>)
@@ -248,6 +248,10 @@ The grilling session is the one input this skill will not manufacture:
   `/grill-with-docs` as a **delta grill** — only the pipeline branches below
   that the map left open. Never re-ask a mapped decision unless the code now
   contradicts it. The PRD cites the inherited decisions.
+- **Start from the current base.** Before the first question, with a clean
+  tree and no stack branch cut yet: `git fetch -q origin <BASE>` and
+  `git rebase origin/<BASE>`, so the grill reads today's `CONTEXT.md` and
+  numbers its ADRs after the ones already on `<BASE>`.
 - If the current conversation already contains a completed grilling session
   (decision tree traversed, decisions crystallised) → continue to `/to-prd`.
 - If not → **run `/grill-with-docs` now, in this conversation**, seeded with
@@ -297,15 +301,34 @@ relay works the slices one at a time in that order.
 **Persist planning docs before leaving this stage — blocking, not optional.**
 Grilling, `/to-prd`, and `/to-issues` write real files in this worktree:
 `CONTEXT.md`, `docs/adr/**`, and `docs/agents/repo-config.md` (`goldenPaths`
-write-backs). Run `git status --porcelain`, commit every one of them on the
-current branch now (one commit whose subject follows the repo's commit rule —
-`node "$engine" commit-rule --issue <ISSUE> --type docs --subject "planning docs"`
-prints it) **and
-push**: `git push -u origin <branch>`. The pushed branch is the relay's docs
-reference, named in the checkpoint and in every slice's `## Cloud dispatch`
-comment; the stack branches are cut from `<BASE>`, never from it. The tracker
-(PRD + slice tickets) stays the contract the sessions build from. Repeat at
-any stage exit that leaves new doc changes behind.
+write-backs). The first slice is built **on top of this branch**, so the docs
+are in every session's working tree and reach `<BASE>` with the first PR:
+
+1. **Commit.** Run `git status --porcelain` and commit every one of them on the
+   current branch (one commit whose subject follows the repo's commit rule —
+   `node "$engine" commit-rule --issue <ISSUE> --type docs --subject "planning docs"`
+   prints it). On `<BASE>` itself, first `git switch -c <issue-id>-planning`:
+   planning commits are never pushed to `<BASE>`.
+2. **Bring it up to date.** `git fetch -q origin <BASE>`, then
+   `git rebase --autostash origin/<BASE>`. A conflict in `CONTEXT.md` keeps both
+   sides' entries; an ADR number `<BASE>` has taken meanwhile moves this
+   branch's ADR to the next free number, and every reference to it in the docs,
+   the PRD and the slice tickets moves with it. A conflict the grill's decisions
+   do not settle is Blocked: name the files, never drop a side.
+3. **Does it carry anything?** `git rev-list --count origin/<BASE>..HEAD`.
+   - `0` → there is no docs branch: checkpoint `Docs branch: none`, push
+     nothing, and everything starts from `<BASE>`.
+   - More → `node "$engine" commit-check --base origin/<BASE>` must print
+     `ok: true` (reword offenders), then
+     `git push -u --force-with-lease origin HEAD`. Record the branch and its full
+     OID in the checkpoint and in every slice's `## Cloud dispatch` comment. The
+     pipeline workspace and the first stack branch are cut from it. Commits that
+     touch anything but planning docs travel too: name those paths in the report.
+
+The tracker (PRD + slice tickets) stays the contract the sessions build from.
+Repeat at any stage exit that leaves new doc changes behind, until the first
+stack branch is cut. From then on the docs branch is frozen (never rebase or
+push it again) and a doc change belongs in the PR that needs it.
 
 Then **fall through to SLICE-LOOP in this invocation** — starting the relay is
 this skill's job, not a command to hand back to the user.
@@ -315,8 +338,8 @@ this skill's job, not a command to hand back to the user.
 Resolve the venue once per pipeline and record it in the checkpoint:
 **`cloud`** (default) is the relay below; **`local`** is
 `references/local-loop.md`. Cloud needs a way to create sessions: the
-Conductor MCP (`create_workspace` — always with `branch` = the snapshot's
-`base`, see `references/cloud-relay.md`; `create_session`, `get_session_status`,
+Conductor MCP (`create_workspace` — always with `branch` = the docs branch, or
+the snapshot's `base` when there is none, see `references/cloud-relay.md`; `create_session`, `get_session_status`,
 `list_messages`) from a local session, or the `conductor` CLI
 (`/conductor/bin/conductor`, authenticated as you) inside a cloud sandbox —
 `conductor session create --workspace <id> --agent <agent> [--model --effort]
@@ -528,8 +551,10 @@ head and use the reference's one-line form. Otherwise finish capture before QA.
   configured review bot satisfied, every thread resolved. Bot findings are
   fixed in the PR that caused them, never inherited by the layer above. A
   NOT MET PR is Blocked, not a base.
-- **Stacking is `gh stack`, one linear stack, in stack order.** Branches are
-  cut with `gh stack init` / `gh stack add` on top of the predecessor, the PR
+- **Stacking is `gh stack`, one linear stack, in stack order.** The first
+  branch starts from the docs branch when there is one, brought up to date with
+  `<BASE>`; its PR still targets `<BASE>`. Later branches are
+  cut with `gh stack add` on top of the predecessor, the PR
   is opened by the repo's PR skill, then `gh stack link` by PR number adopts
   it. Never `gh stack submit` (auto-titled PRs), never `gh stack link --open`
   (un-drafts), never a parallel branch off the skeleton. No `pr.stackTool` →
@@ -554,7 +579,7 @@ head and use the reference's one-line form. Otherwise finish capture before QA.
 
 **This skill orchestrates the feature pipeline as a re-entrant stage machine with the grill as its only human gate — planning here, then a relay of one-PR sessions in one cloud workspace (each babysitting its own PR to GOAL MET before the next is cut), then a stack-wide babysit session — sequencing the constituent skills, never re-implementing them.**
 
-- **DOES**: run the grill inline (the one gate) and make it cover every downstream decision; run `/to-prd` (PRD ticket under the feature ticket) and `/to-issues` (slices under the PRD ticket) in pipeline mode (no user checks, no next-command handoffs) and commit + push the planning docs they write; create or adopt the pipeline workspace, whose first session is PR session 1 (it runs the entry check itself); as a PR session, claim one slice, cut its `gh stack` branch, run work-slice Steps 3–8 (link the PR, babysit it to GOAL MET, capture + publish its evidence, stamp the verdict on its dispatch comment), start the next session, end; as the babysit session, run the stack-wide `/babysit-stack` to its verdict, draft the QA test plan, walk it literally on the top of the stack, post the QA handoff and finalize tracker statuses; from outside, start / reconcile the relay in one step and stop; keep `.context/<ISSUE>/pipeline-state.md`; end every run with the resume line.
+- **DOES**: run the grill inline (the one gate) and make it cover every downstream decision; run `/to-prd` (PRD ticket under the feature ticket) and `/to-issues` (slices under the PRD ticket) in pipeline mode (no user checks, no next-command handoffs), commit the planning docs they write, bring that branch up to date with `<BASE>` and push it as the start of the stack; create or adopt the pipeline workspace, whose first session is PR session 1 (it runs the entry check itself); as a PR session, claim one slice, cut its `gh stack` branch, run work-slice Steps 3–8 (link the PR, babysit it to GOAL MET, capture + publish its evidence, stamp the verdict on its dispatch comment), start the next session, end; as the babysit session, run the stack-wide `/babysit-stack` to its verdict, draft the QA test plan, walk it literally on the top of the stack, post the QA handoff and finalize tracker statuses; from outside, start / reconcile the relay in one step and stop; keep `.context/<ISSUE>/pipeline-state.md`; end every run with the resume line.
 - **DOES NOT**: answer the grill for the human, ask the human anything after the grill, write anything but claim/status fields, labels and the one `## QA handoff` on the feature ticket, treat `<HITL>` as a stop, work more than one PR in a worker session, implement / fix / review / babysit code outside the pipeline workspace (cloud mode), own review-loop internals (the engine CLI does) or CI/bot/thread mechanics (`/babysit-stack` does), merge/approve/mark ready/mark the human parent done, or relocate the venue-neutral standalone commands (`/work-issue` and `/daily-ticket-manager` run wherever the user starts them; `/solve-ready-tickets` does its own fan-out and is none of this skill's business).
 
 ## Red Flags — STOP
@@ -563,6 +588,7 @@ head and use the reference's one-line form. Otherwise finish capture before QA.
 - About to post (or stage) the feature ticket's QA handoff with steps nobody here has walked — stop: walk the plan literally on the top of the stack first (QA-HANDOFF item 5); the app cannot run here → Blocked with the reason, not an unwalked plan.
 - About to start the next session while this PR's babysit is not GOAL MET (bot round pending, thread open, verdict NOT MET) — stop: babysit waits for the bots itself; NOT MET is Blocked, not a baton pass.
 - About to cut a slice's branch on a predecessor whose `## Cloud dispatch` lacks `babysit: GOAL MET` — stop: resume that slice's Step 7 first.
+- About to create the pipeline workspace or the first stack branch from `<BASE>` while the planning branch carries commits — stop: the ADRs and `CONTEXT.md` changes would be left behind. Start from the docs branch, up to date with `<BASE>`.
 - About to implement from the planning caller — stop: a PR worker owns implementation; the caller dispatches, reconciles and flushes tracker writes.
 - About to poll, watch or sit on a running cloud session from outside the pipeline workspace — stop: confirm it is working, report the deep link, end the run. The relay starts its own successors; a local process waiting on it is the failure this design exists to prevent.
 - About to create a bootstrap session before the work session — stop: the image ships the plugin, so the workspace's first message is the start message and the worker runs the entry check itself. The install message is only the fallback after a `PLUGIN MISSING` reply.
@@ -581,8 +607,8 @@ Before reporting done:
 - [ ] `.context/<ISSUE>/pipeline-state.md` rewritten to the current stage, dispatch mode, feature + PRD ticket ids, docs branch, pipeline workspace, slice cursor, relay session, resumes, assumptions, per-PR babysit verdicts, and the stack babysit verdict.
 - [ ] The reported stage matches live markers (`PRD:` sub-issue of the feature ticket, slice sub-issues of the PRD ticket, `## Cloud dispatch` comments, `gh pr list --state all`) — not conversation memory or the checkpoint alone.
 - [ ] After the grill, the human was asked nothing: `/to-prd` and `/to-issues` ran in pipeline mode; every assumption made downstream is recorded on its ticket/PR and listed in the report.
-- [ ] Planning docs (`CONTEXT.md`, `docs/adr/**`, `docs/agents/**`) were committed **and pushed** before the relay started; `git status --porcelain` shows none left over; the docs branch is in the checkpoint and every dispatch comment.
-- [ ] Cloud mode: the run ended as soon as the relay was confirmed working — no invocation waited on, polled or babysat a cloud session from outside beyond the bounded start confirmation. The checkpoint records `Tracker writes: sandbox | planning` from the worker's entry check and first claim; under `planning`, every denied tracker write is a staged file that an outside invocation flushed (no marker silently dropped). Exactly one pipeline workspace for the stack, created with `branch` = the snapshot's `base` (or handed off); every worked slice's ticket carries exactly one `## Cloud dispatch` comment (workspace deep link, the session that worked it, docs branch); this session worked at most one PR and, if it did, started exactly one successor session before ending.
+- [ ] Planning docs (`CONTEXT.md`, `docs/adr/**`, `docs/agents/**`) were committed, rebased onto the current `origin/<BASE>` **and pushed** before the relay started; `git status --porcelain` shows none left over; the docs branch and OID (or `none`) are in the checkpoint and every dispatch comment, and the first stack branch contains those commits.
+- [ ] Cloud mode: the run ended as soon as the relay was confirmed working — no invocation waited on, polled or babysat a cloud session from outside beyond the bounded start confirmation. The checkpoint records `Tracker writes: sandbox | planning` from the worker's entry check and first claim; under `planning`, every denied tracker write is a staged file that an outside invocation flushed (no marker silently dropped). Exactly one pipeline workspace for the stack, created with `branch` = the docs branch, or the snapshot's `base` when there is none (or handed off); every worked slice's ticket carries exactly one `## Cloud dispatch` comment (workspace deep link, the session that worked it, docs branch); this session worked at most one PR and, if it did, started exactly one successor session before ending.
 - [ ] Every completed slice has a draft PR verified from durable markers (remote branch, `gh pr view`: draft, base = predecessor's branch), `gh stack view --json` shows the chain bottom → top, and `<NEXT>` has exactly one carrier or the report names why none does (stack complete).
 - [ ] Every PR a session opened was babysat to a terminal verdict in that same session before any successor was started; `babysit: GOAL MET` is stamped on its slice's `## Cloud dispatch` comment (local: slice checkpoint `COMPLETE`); no slice branch was cut on a predecessor short of that.
 - [ ] The stack-wide babysit ran as its own fresh session in the pipeline workspace; its verdict was read from the transcript plus live PR state, never assumed.
